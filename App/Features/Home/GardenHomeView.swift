@@ -68,6 +68,17 @@ struct GardenHomeView: View {
         refreshForToday()
     }
 
+    /// Nach einer Übungsrunde: Lief sie über Mitternacht, voll auf den neuen Tag auffrischen
+    /// (Datum, Streak, Ziel-Historie) statt sich auf `NSCalendarDayChanged` zu verlassen;
+    /// sonst reichen die Snapshots (#192).
+    private func reloadAfterPractice() {
+        if Self.isNewDay(current: day, now: .now) {
+            refreshForToday()
+        } else {
+            reloadSnapshots()
+        }
+    }
+
     /// `true`, wenn `now` auf einem anderen Kalendertag liegt als `current`. Entscheidend
     /// ist die Ungleichheit (auch Uhr/Zeitzone zurück zählt), nicht „später". Ein früherer
     /// Tag ist für die Auffrischung unkritisch: `StreakStore.settle` vergibt bei negativem
@@ -118,13 +129,13 @@ struct GardenHomeView: View {
             .onReceive(NotificationCenter.default.publisher(for: .widgetResultsReconciled)) { _ in
                 reloadSnapshots()
             }
-            // Übungsrunde über den Üben-FAB oder Deep-Link (Sheets der RootView) beendet (#192).
+            // Übungsrunde über Üben-FAB, Deep-Link oder Beet-Detail (fremde Sheets) beendet (#192).
             .onReceive(NotificationCenter.default.publisher(for: .practiceSheetDismissed)) { _ in
-                reloadSnapshots()
+                reloadAfterPractice()
             }
             // Nach der Übungssession neu laden – ein Sheet-Dismiss löst kein onAppear des
             // Präsentierenden aus.
-            .sheet(isPresented: $showReview, onDismiss: reloadSnapshots) { ReviewSessionView() }
+            .sheet(isPresented: $showReview, onDismiss: reloadAfterPractice) { ReviewSessionView() }
             .sheet(isPresented: $showNewGroup) { GroupEditView(group: nil) }
             .sheet(isPresented: $showGoalStats) { GoalStatsView() }
             .sheet(isPresented: $showStreakDetail) {
