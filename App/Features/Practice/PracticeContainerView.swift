@@ -106,7 +106,7 @@ struct PracticeContainerView: View {
                 .font(.appBody)
                 .foregroundStyle(Theme.inkSecondary)
                 .multilineTextAlignment(.center)
-            Button(L("common.done"), action: onClose)
+            Button(L("common.done"), action: handleClose)
                 .buttonStyle(.primary)
                 .padding(.horizontal, Theme.Spacing.xl)
         }
