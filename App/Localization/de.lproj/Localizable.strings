@@ -389,6 +389,7 @@
 "settings.backup.hint" = "Vollständige Sicherung aller Wörter und Gruppen als Datei (in Dateien/iCloud Drive speichern). Beim Wiederherstellen kannst du zusammenführen (vorhandene Wörter werden aktualisiert, keine Duplikate) oder ersetzen (exakt den Stand der Sicherung zurückholen).";
 "settings.backup.restored" = "%d Wörter und %d Gruppen wiederhergestellt.";
 "settings.backup.error" = "Die Datei konnte nicht gelesen werden.";
+"settings.backup.restoreFailed" = "Die Sicherung konnte nicht gespeichert werden. Es wurde nichts geändert.";
 "settings.backup.tooLarge" = "Die Datei ist zu groß und wurde nicht wiederhergestellt.";
 "settings.backup.outdated" = "Die Datei stammt aus einer neueren App-Version. Bitte aktualisiere die App.";
 "settings.backup.confirm" = "%d Wörter und %d Gruppen werden zusammengeführt bzw. überschrieben. Fortfahren?";

@@ -235,11 +235,20 @@ extension VocabBackup {
     ///   NICHT in der Sicherung steht, werden gelöscht, sodass danach exakt der
     ///   Sicherungs-Stand vorliegt (älteren Stand zurückrollen). `false` (Default) =
     ///   **Zusammenführen**. Löscht Daten – nur nach ausdrücklicher Wahl im UI verwenden.
+    /// - Parameter save: Speichert den Kontext am Ende (Test-Naht, um einen
+    ///   fehlschlagenden Save zu simulieren).
+    ///
+    /// **Transaktional (Issue #195):** Entweder landet die ganze Sicherung auf der Platte
+    /// oder nichts. Scheitert der Fetch, wird nichts angefasst (sonst wären die id-Maps
+    /// leer und jede id würde doppelt angelegt); scheitert der Save, werden alle
+    /// Änderungen per `rollback()` verworfen. In beiden Fällen wird der Fehler geworfen,
+    /// damit das UI keinen Erfolg meldet.
     @MainActor @discardableResult
     func apply(into context: ModelContext, overwriteExisting: Bool = true,
-               deleteMissing: Bool = false) -> (vocabs: Int, groups: Int) {
-        let localGroups = (try? context.fetch(FetchDescriptor<VocabGroup>())) ?? []
-        let localVocabs = (try? context.fetch(FetchDescriptor<Vocab>())) ?? []
+               deleteMissing: Bool = false,
+               save: (ModelContext) throws -> Void = { try $0.save() }) throws -> (vocabs: Int, groups: Int) {
+        let localGroups = try context.fetch(FetchDescriptor<VocabGroup>())
+        let localVocabs = try context.fetch(FetchDescriptor<Vocab>())
         var groupByID: [UUID: VocabGroup] = [:]
         for g in localGroups {
             groupByID[g.id] = g
@@ -306,7 +315,14 @@ extension VocabBackup {
                 vocabByID: vocabByID, groupByID: groupByID, context: context)
         }
 
-        context.saveOrLog()
+        do {
+            try save(context)
+        } catch {
+            // Nichts halb Angewendetes im Kontext lassen – ein späteres Autosave
+            // schriebe sonst einen Teilstand.
+            context.rollback()
+            throw error
+        }
         return removed
     }
 

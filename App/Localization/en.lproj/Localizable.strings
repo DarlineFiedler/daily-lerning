@@ -389,6 +389,7 @@
 "settings.backup.hint" = "Full backup of all words and groups as a file (save to Files/iCloud Drive). When restoring you can merge (existing words are updated, no duplicates) or replace (bring back exactly the state of the backup).";
 "settings.backup.restored" = "Restored %d words and %d groups.";
 "settings.backup.error" = "The file could not be read.";
+"settings.backup.restoreFailed" = "The backup could not be saved. Nothing was changed.";
 "settings.backup.tooLarge" = "The file is too large and was not restored.";
 "settings.backup.outdated" = "The file is from a newer app version. Please update the app.";
 "settings.backup.confirm" = "%d words and %d groups will be merged or overwritten. Continue?";
