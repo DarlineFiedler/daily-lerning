@@ -2,7 +2,8 @@ import Foundation
 import OSLog
 import SwiftData
 
-private let persistenceLog = Logger(
+/// Gemeinsamer Logger für Persistenz-Fehler (auch von [[VocabBackup]] genutzt).
+let persistenceLog = Logger(
     subsystem: Bundle.main.bundleIdentifier ?? "com.darlinefiedler.DailyHangul",
     category: "persistence"
 )
