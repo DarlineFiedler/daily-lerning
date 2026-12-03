@@ -28,6 +28,8 @@ struct BossBattleContainerView: View {
                     card(for: item)
                         .padding(Theme.Spacing.m)
                         .id(session.turns) // erzwingt frische State pro Karte
+                        // Doppel-Tipp darf nicht schon die nächste Karte beantworten (#203).
+                        .armedInput(for: session.turns)
                 }
                 // Gegenschlag des Bosses: Screen-Shake bei jeder falschen Antwort.
                 .modifier(ShakeEffect(animatableData: CGFloat(session.wrongCount)))
