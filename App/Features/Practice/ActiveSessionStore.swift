@@ -56,7 +56,37 @@ final class ActiveSessionStore {
         active = nil
     }
 
+    /// Entscheidet beim Verlassen der Übungs-View (auch Sheet wegwischen), ob die
+    /// Session freigegeben wird (Issue #193). Abgeräumt wird, wenn die Runde fertig
+    /// oder leer ist oder nicht aus der Live Activity wieder-präsentierbar wäre – sonst
+    /// blieben Zusammenfassung bzw. eine eingefrorene Live Activity hängen. Nur eine
+    /// laufende „Heute"-Runde bleibt bewusst aktiv, damit ein Tipp auf die Live Activity
+    /// in sie zurückführt.
+    func leave(_ session: PracticeSession, resumable: Bool) {
+        guard !resumable || session.isFinished || session.total == 0 else { return }
+        finish(session)
+    }
+
+    /// Ob für `session` gerade eine Live Activity geführt wird.
+    func isTracking(_ session: PracticeSession) -> Bool {
+        tracked === session
+    }
+
+    /// Beendet beim App-Start Live Activities, die ein früherer (beendeter) App-Prozess
+    /// zurückgelassen hat – ohne Prozess dahinter würden sie bis zu 8 h stehen bleiben.
+    func endOrphanedActivities() {
+        let ownID = activity?.id
+        for orphan in Activity<PracticeActivityAttributes>.activities where orphan.id != ownID {
+            Task { await orphan.end(nil, dismissalPolicy: .immediate) }
+        }
+    }
+
     // MARK: - ActivityKit
+
+    /// Ab wann das System eine nicht mehr aktualisierte Live Activity als veraltet zeigt.
+    private static let staleAfter: TimeInterval = 15 * 60
+
+    private static var staleDate: Date { .now.addingTimeInterval(staleAfter) }
 
     private func state(for session: PracticeSession) -> PracticeActivityAttributes.ContentState {
         .init(total: session.total, position: session.position,
@@ -66,7 +96,7 @@ final class ActiveSessionStore {
     private func startActivity(for session: PracticeSession) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled, session.total > 0 else { return }
         stopActivity() // keine „hängende" Activity aus einer früheren Session offen lassen
-        let content = ActivityContent(state: state(for: session), staleDate: nil)
+        let content = ActivityContent(state: state(for: session), staleDate: Self.staleDate)
         activity = try? Activity.request(
             attributes: PracticeActivityAttributes(),
             content: content,
@@ -76,7 +106,7 @@ final class ActiveSessionStore {
 
     private func update(state: PracticeActivityAttributes.ContentState) async {
         guard let activity else { return }
-        await activity.update(ActivityContent(state: state, staleDate: nil))
+        await activity.update(ActivityContent(state: state, staleDate: Self.staleDate))
     }
 
     private func stopActivity() {
