@@ -70,8 +70,8 @@ struct GroupDetailView: View {
         .sheet(item: $editingVocab) { vocab in
             VocabEditView(vocab: vocab, group: group, onSelectExisting: openExisting)
         }
-        .sheet(isPresented: $showingPractice) { PracticeConfigView() }
-        .sheet(isPresented: $showingProblemPractice) {
+        .sheet(isPresented: $showingPractice, onDismiss: AppContentRefresh.practiceSheetDismissed) { PracticeConfigView() }
+        .sheet(isPresented: $showingProblemPractice, onDismiss: AppContentRefresh.practiceSheetDismissed) {
             PracticeConfigView(preselected: [group], problemsOnly: true)
         }
         .confirmationDialog(
