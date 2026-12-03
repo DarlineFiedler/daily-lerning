@@ -26,13 +26,8 @@ final class PracticeSessionFinishEarlyTests: XCTestCase {
 
     private func resetStores() {
         AchievementStore.progress = AchievementProgress()
-        let d = AppGroup.defaults
-        for key in [StreakKeys.current, StreakKeys.longest, StreakKeys.lastActiveDay,
-                    StreakKeys.jokers, StreakKeys.weekAnchor, StreakKeys.jokerUses,
-                    StreakKeys.activeDays, WeeklyReviewKeys.log, XPKeys.state,
-                    DailyChallengeKeys.state, AchievementKeys.unlockedIDs, AchievementKeys.unlockDates] {
-            d.removeObject(forKey: key)
-        }
+        TestStores.resetStreakAndWeekly(plus: [XPKeys.state, DailyChallengeKeys.state,
+                                                AchievementKeys.unlockedIDs, AchievementKeys.unlockDates])
     }
 
     private func makeSession(_ count: Int, modes: [PracticeMode] = [.review],

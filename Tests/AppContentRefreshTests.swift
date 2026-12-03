@@ -82,12 +82,8 @@ final class AppContentRefreshTests: XCTestCase {
     /// `WidgetResultReconcilerTests`), damit die Tests isoliert laufen.
     private func resetSharedStores() {
         WidgetResultQueue.clear()
-        for key in [StreakKeys.current, StreakKeys.longest, StreakKeys.lastActiveDay,
-                    StreakKeys.jokers, StreakKeys.weekAnchor, StreakKeys.jokerUses,
-                    StreakKeys.activeDays, WeeklyReviewKeys.log,
-                    AchievementKeys.unlockedIDs, AchievementKeys.unlockDates, AchievementKeys.progress] {
-            AppGroup.defaults.removeObject(forKey: key)
-        }
+        TestStores.resetStreakAndWeekly(plus: [AchievementKeys.unlockedIDs, AchievementKeys.unlockDates,
+                                                AchievementKeys.progress])
         // `onAppActive` merkt sich prozess-weit den Refresh-Tag → für Folgetests zurücksetzen.
         AppContentRefresh.lastActiveRefreshDay = nil
     }
