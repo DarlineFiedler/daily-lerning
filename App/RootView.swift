@@ -47,6 +47,8 @@ struct RootView: View {
         .environment(sessionStore)
         .environment(\.locale, localization.localeForFormatting)
         .task {
+            // Live Activities eines beendeten App-Prozesses abräumen (Issue #193).
+            sessionStore.endOrphanedActivities()
             if !StartupMaintenance.runIfStoreHealthy(context: context) {
                 showStoreError = true
             } else {

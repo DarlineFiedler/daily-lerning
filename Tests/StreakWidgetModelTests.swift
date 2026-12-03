@@ -51,12 +51,6 @@ final class StreakWidgetModelTests: XCTestCase {
 
     // MARK: - Integration gegen den geteilten App-Group-Zustand (current)
 
-    private let touchedKeys = [
-        StreakKeys.current, StreakKeys.longest, StreakKeys.lastActiveDay,
-        StreakKeys.jokers, StreakKeys.weekAnchor, StreakKeys.jokerUses, StreakKeys.activeDays,
-        WeeklyReviewKeys.log, GoalKeys.metric, GoalKeys.daily, GoalKeys.weekly
-    ]
-
     override func setUp() {
         super.setUp()
         clearSharedState()
@@ -68,7 +62,7 @@ final class StreakWidgetModelTests: XCTestCase {
     }
 
     private func clearSharedState() {
-        touchedKeys.forEach { AppGroup.defaults.removeObject(forKey: $0) }
+        TestStores.resetStreakAndWeekly(plus: [GoalKeys.metric, GoalKeys.daily, GoalKeys.weekly])
     }
 
     func testCurrentReadsStreakAndDailyGoalFromSharedState() throws {
