@@ -3,26 +3,31 @@ import Foundation
 enum StreakKeys {
     static let current = "streak.current"
     static let longest = "streak.longest"
-    static let lastActiveDay = "streak.lastActiveDay" // Start des letzten aktiven Kalendertags
+    static let lastActiveDay = "streak.lastActiveDay" // letzter aktiver Kalendertag (`yyyy-MM-dd`)
     static let jokers = "streak.jokers" // aktuell verfügbare Streak-Freeze-Joker
-    static let weekAnchor = "streak.weekAnchor" // Start der Woche, für die zuletzt Joker vergeben wurden
-    static let jokerUses = "streak.jokerUses" // [Double] Zeitstempel der per Joker geretteten Tage
-    static let activeDays = "streak.activeDays" // [Double] Zeitstempel aller Tage mit Aktivität (Kalender)
+    static let weekAnchor = "streak.weekAnchor" // Wochenbeginn, für den zuletzt Joker vergeben wurden
+    static let jokerUses = "streak.jokerUses" // [String] per Joker gerettete Tage (`yyyy-MM-dd`)
+    static let activeDays = "streak.activeDays" // [String] alle Tage mit Aktivität (Kalender)
+    // Bis Build 79 lagen alle Tage als `Double` (absoluter Tagesanfang) unter denselben Keys;
+    // `StreakStore` liest beide Formate und schreibt beim nächsten Speichern das neue (#190).
 }
 
 /// Reiner, testbarer Zustand der Tages-Streak inklusive Streak-Freeze-Jokern.
 /// Enthält keine Persistenz – `StreakStore` lädt/speichert ihn.
+///
+/// Alle Tage sind zeitzonenneutrale `CalendarDay`s: Ein Zeitzonenwechsel verschiebt
+/// damit weder den letzten aktiven Tag noch den Joker-Wochenanker (#190, #216).
 struct StreakState: Equatable {
     var current: Int = 0
     var longest: Int = 0
-    var lastActiveDay: Date?
+    var lastActiveDay: CalendarDay?
     var jokers: Int = 0
-    /// Start der Woche, für die zuletzt der Wochenjoker vergeben wurde.
-    var weekAnchor: Date?
+    /// Erster Tag der Woche, für die zuletzt der Wochenjoker vergeben wurde.
+    var weekAnchor: CalendarDay?
     /// Tage, die per Joker gerettet wurden (für die Einsatz-Historie).
-    var jokerUses: [Date] = []
-    /// Alle Tage (Tagesanfang) mit mindestens einer Aktivität – für den Kalender.
-    var activeDays: [Date] = []
+    var jokerUses: [CalendarDay] = []
+    /// Alle Tage mit mindestens einer Aktivität – für den Kalender.
+    var activeDays: [CalendarDay] = []
 
     /// Aufbewahrungsfenster (Tage) für den Verlauf (`activeDays`, `jokerUses`).
     /// Groß genug für die Kalenderansicht, verhindert aber unbegrenztes Wachstum
@@ -34,13 +39,16 @@ struct StreakState: Equatable {
     /// Beim allerersten Aufruf gibt es sofort einen Startjoker.
     func grantingJokers(asOf date: Date, calendar: Calendar, max: Int) -> StreakState {
         var s = self
-        let weekStart = calendar.startOfWeek(for: date)
+        let weekStart = CalendarDay(calendar.startOfWeek(for: date), calendar: calendar)
         guard let anchor = weekAnchor else {
             s.jokers = Swift.min(max, s.jokers + 1)
             s.weekAnchor = weekStart
             return s
         }
-        let weeks = calendar.dateComponents([.weekOfYear], from: anchor, to: weekStart).weekOfYear ?? 0
+        // Anker im *aktuellen* Kalender auf seinen Wochenbeginn normalisieren und in ganzen
+        // Kalendertagen rechnen – so zählt ein Zeitzonenwechsel keine Woche zu wenig (#216).
+        let anchorWeek = CalendarDay(calendar.startOfWeek(for: anchor.start(in: calendar)), calendar: calendar)
+        let weeks = anchorWeek.days(to: weekStart) / 7
         if weeks > 0 {
             s.jokers = Swift.min(max, s.jokers + weeks)
             s.weekAnchor = weekStart
@@ -53,8 +61,8 @@ struct StreakState: Equatable {
     /// der Joker-Vorrat nicht, startet die Streak neu bei 1. Idempotent pro Tag.
     func registeringActivity(on date: Date, calendar: Calendar, maxJokers: Int) -> StreakState {
         var s = grantingJokers(asOf: date, calendar: calendar, max: maxJokers)
-        s.pruneHistory(before: date, calendar: calendar)
-        let today = calendar.startOfDay(for: date)
+        let today = CalendarDay(date, calendar: calendar)
+        s.pruneHistory(before: today)
         if !s.activeDays.contains(today) { s.activeDays.append(today) }
 
         guard let last = s.lastActiveDay else {
@@ -64,8 +72,7 @@ struct StreakState: Equatable {
             return s
         }
 
-        let lastDay = calendar.startOfDay(for: last)
-        let gap = calendar.dateComponents([.day], from: lastDay, to: today).day ?? 0
+        let gap = last.days(to: today)
 
         if gap <= 0 {
             // Selber Tag (oder Uhr zurückgestellt) → keine Änderung an der Streak.
@@ -80,9 +87,7 @@ struct StreakState: Equatable {
             if s.jokers >= missed {
                 s.jokers -= missed
                 for offset in 1 ... missed {
-                    if let saved = calendar.date(byAdding: .day, value: offset, to: lastDay) {
-                        s.jokerUses.append(saved)
-                    }
+                    s.jokerUses.append(last.adding(days: offset))
                 }
                 s.current += 1
             } else {
@@ -100,18 +105,15 @@ struct StreakState: Equatable {
     func displayStreak(asOf date: Date, calendar: Calendar, maxJokers: Int) -> Int {
         let s = grantingJokers(asOf: date, calendar: calendar, max: maxJokers)
         guard let last = s.lastActiveDay else { return 0 }
-        let lastDay = calendar.startOfDay(for: last)
-        let today = calendar.startOfDay(for: date)
-        let gap = calendar.dateComponents([.day], from: lastDay, to: today).day ?? 0
+        let gap = last.days(to: CalendarDay(date, calendar: calendar))
         if gap <= 1 { return s.current } // heute oder gestern aktiv
         let missed = gap - 1
         return s.jokers >= missed ? s.current : 0
     }
 
     /// Entfernt Verlaufseinträge, die älter als `historyRetentionDays` sind.
-    private mutating func pruneHistory(before date: Date, calendar: Calendar) {
-        let start = calendar.startOfDay(for: date)
-        guard let cutoff = calendar.date(byAdding: .day, value: -Self.historyRetentionDays, to: start) else { return }
+    private mutating func pruneHistory(before today: CalendarDay) {
+        let cutoff = today.adding(days: -Self.historyRetentionDays)
         activeDays.removeAll { $0 < cutoff }
         jokerUses.removeAll { $0 < cutoff }
     }
@@ -131,21 +133,18 @@ enum StreakStore {
     static var current: Int { d.integer(forKey: StreakKeys.current) }
     static var longest: Int { d.integer(forKey: StreakKeys.longest) }
 
-    /// Start des zuletzt aktiven Tages, oder `nil` wenn noch nie aktiv.
-    static var lastActiveDay: Date? { date(forKey: StreakKeys.lastActiveDay) }
+    /// Tagesanfang (aktuelle Zeitzone) des zuletzt aktiven Tages, oder `nil` wenn noch nie aktiv.
+    static var lastActiveDay: Date? { day(forKey: StreakKeys.lastActiveDay)?.start(in: .current) }
 
-    /// Tage, die per Joker gerettet wurden (neueste zuletzt), für die Historie.
+    /// Tage, die per Joker gerettet wurden (neueste zuletzt), für die Historie –
+    /// als Tagesanfang in der aktuellen Zeitzone.
     static var jokerUses: [Date] {
-        timestamps(forKey: StreakKeys.jokerUses)
+        days(forKey: StreakKeys.jokerUses).map { $0.start(in: .current) }
     }
 
-    /// Alle Tage mit Aktivität – für die Kalenderansicht.
+    /// Alle Tage mit Aktivität – für die Kalenderansicht (Tagesanfang, aktuelle Zeitzone).
     static var activeDays: [Date] {
-        timestamps(forKey: StreakKeys.activeDays)
-    }
-
-    private static func timestamps(forKey key: String) -> [Date] {
-        (d.array(forKey: key) as? [Double] ?? []).map { Date(timeIntervalSince1970: $0) }
+        days(forKey: StreakKeys.activeDays).map { $0.start(in: .current) }
     }
 
     // MARK: - Öffentliche API
@@ -155,7 +154,7 @@ enum StreakStore {
     /// - Returns: der aktuelle Streak nach dem Update.
     @discardableResult
     static func registerActivity(on date: Date = .now, calendar: Calendar = .current) -> Int {
-        let s = load().registeringActivity(on: date, calendar: calendar, maxJokers: maxJokers)
+        let s = load(calendar: calendar).registeringActivity(on: date, calendar: calendar, maxJokers: maxJokers)
         save(s)
         return s.current
     }
@@ -163,7 +162,7 @@ enum StreakStore {
     /// Vergibt fällige Wochenjoker und persistiert sie. Beim App-Start bzw. beim
     /// Anzeigen des Home-Screens aufrufen, damit der Joker-Stand aktuell ist.
     static func settle(on date: Date = .now, calendar: Calendar = .current) {
-        let state = load()
+        let state = load(calendar: calendar)
         let granted = state.grantingJokers(asOf: date, calendar: calendar, max: maxJokers)
         if granted != state { save(granted) } // nur schreiben, wenn sich etwas ändert
     }
@@ -171,40 +170,35 @@ enum StreakStore {
     /// Aktueller Streak, aber 0, wenn abgelaufen und nicht mehr per Joker rettbar.
     static func displayStreak(asOf date: Date = .now, calendar: Calendar = .current) -> Int {
         // Reiner Lese-Pfad: ohne die Verlaufs-Arrays laden (kein `save()`).
-        loadLight().displayStreak(asOf: date, calendar: calendar, maxJokers: maxJokers)
+        loadLight(calendar: calendar).displayStreak(asOf: date, calendar: calendar, maxJokers: maxJokers)
     }
 
     /// Aktuell verfügbare Joker, inklusive noch nicht persistierter Wochenvergabe.
     static func availableJokers(asOf date: Date = .now, calendar: Calendar = .current) -> Int {
         // Reiner Lese-Pfad: ohne die Verlaufs-Arrays laden (kein `save()`).
-        loadLight().grantingJokers(asOf: date, calendar: calendar, max: maxJokers).jokers
+        loadLight(calendar: calendar).grantingJokers(asOf: date, calendar: calendar, max: maxJokers).jokers
     }
 
     // MARK: - Laden / Speichern
 
-    private static func load() -> StreakState {
-        StreakState(
-            current: current,
-            longest: longest,
-            lastActiveDay: date(forKey: StreakKeys.lastActiveDay),
-            jokers: d.integer(forKey: StreakKeys.jokers),
-            weekAnchor: date(forKey: StreakKeys.weekAnchor),
-            jokerUses: jokerUses,
-            activeDays: activeDays
-        )
+    private static func load(calendar: Calendar) -> StreakState {
+        var s = loadLight(calendar: calendar)
+        s.jokerUses = days(forKey: StreakKeys.jokerUses, calendar: calendar)
+        s.activeDays = days(forKey: StreakKeys.activeDays, calendar: calendar)
+        return s
     }
 
     /// Wie `load()`, aber OHNE die (bis zu `historyRetentionDays` langen) Verlaufs-Arrays
     /// `jokerUses`/`activeDays`. Nur für reine Lese-Pfade (`displayStreak`/`availableJokers`),
     /// die die Arrays nicht brauchen – NIEMALS als Basis für ein `save()`, sonst würde der
     /// gesamte Verlauf mit leeren Arrays überschrieben.
-    private static func loadLight() -> StreakState {
+    private static func loadLight(calendar: Calendar) -> StreakState {
         StreakState(
             current: current,
             longest: longest,
-            lastActiveDay: date(forKey: StreakKeys.lastActiveDay),
+            lastActiveDay: day(forKey: StreakKeys.lastActiveDay, calendar: calendar),
             jokers: d.integer(forKey: StreakKeys.jokers),
-            weekAnchor: date(forKey: StreakKeys.weekAnchor)
+            weekAnchor: day(forKey: StreakKeys.weekAnchor, calendar: calendar)
         )
     }
 
@@ -212,20 +206,43 @@ enum StreakStore {
         d.set(s.current, forKey: StreakKeys.current)
         d.set(s.longest, forKey: StreakKeys.longest)
         d.set(s.jokers, forKey: StreakKeys.jokers)
-        setDate(s.lastActiveDay, forKey: StreakKeys.lastActiveDay)
-        setDate(s.weekAnchor, forKey: StreakKeys.weekAnchor)
-        d.set(s.jokerUses.map(\.timeIntervalSince1970), forKey: StreakKeys.jokerUses)
-        d.set(s.activeDays.map(\.timeIntervalSince1970), forKey: StreakKeys.activeDays)
+        setDay(s.lastActiveDay, forKey: StreakKeys.lastActiveDay)
+        setDay(s.weekAnchor, forKey: StreakKeys.weekAnchor)
+        d.set(s.jokerUses.map(\.key), forKey: StreakKeys.jokerUses)
+        d.set(s.activeDays.map(\.key), forKey: StreakKeys.activeDays)
     }
 
-    private static func date(forKey key: String) -> Date? {
-        let t = d.double(forKey: key)
-        return t == 0 ? nil : Date(timeIntervalSince1970: t)
+    /// Liest einen Tag – neues Format (`yyyy-MM-dd`) oder Legacy-`Double` (absoluter
+    /// Tagesanfang bis Build 79), der in den Kalendertag migriert wird.
+    private static func day(forKey key: String, calendar: Calendar = .current) -> CalendarDay? {
+        switch d.object(forKey: key) {
+        case let string as String:
+            return CalendarDay(key: string)
+        case let number as NSNumber where number.doubleValue != 0:
+            return CalendarDay(legacyTimestamp: number.doubleValue, calendar: calendar)
+        default:
+            return nil
+        }
     }
 
-    private static func setDate(_ value: Date?, forKey key: String) {
+    /// Liest eine Tagesliste in beiden Formaten (siehe `day(forKey:)`). Dedupliziert, weil
+    /// im alten Format derselbe Kalendertag nach einem Zonenwechsel am selben Tag als zwei
+    /// verschiedene Zeitstempel gespeichert sein kann.
+    private static func days(forKey key: String, calendar: Calendar = .current) -> [CalendarDay] {
+        var seen = Set<CalendarDay>()
+        return (d.array(forKey: key) ?? []).compactMap { value -> CalendarDay? in
+            switch value {
+            case let string as String: CalendarDay(key: string)
+            case let number as NSNumber: CalendarDay(legacyTimestamp: number.doubleValue, calendar: calendar)
+            default: nil
+            }
+        }
+        .filter { seen.insert($0).inserted }
+    }
+
+    private static func setDay(_ value: CalendarDay?, forKey key: String) {
         if let value {
-            d.set(value.timeIntervalSince1970, forKey: key)
+            d.set(value.key, forKey: key)
         } else {
             d.removeObject(forKey: key)
         }
