@@ -30,8 +30,14 @@ struct PracticeContainerView: View {
             } else if session.currentItem == nil {
                 PracticeSummaryView(
                     session: session,
-                    onRestart: { withAnimation { session.restart() } },
-                    onRetryWrong: { withAnimation { session.retryWrong() } },
+                    onRestart: {
+                        withAnimation { session.restart() }
+                        rearmActivity()
+                    },
+                    onRetryWrong: {
+                        withAnimation { session.retryWrong() }
+                        rearmActivity()
+                    },
                     onClose: handleClose
                 )
             } else if let item = session.currentItem {
@@ -85,7 +91,12 @@ struct PracticeContainerView: View {
         // Gesammelten Wochen-Log sichern, wenn die Runde vorzeitig verlassen wird
         // (Schließen/Swipe-Dismiss) oder die App in den Hintergrund geht (dann feuert
         // `onDisappear` nicht). Am Rundenende flusht die Session selbst.
-        .onDisappear { session.flushProgress() }
+        // Danach die Session ggf. freigeben – auch beim Wegwischen des Sheets, das
+        // `handleClose` umgeht (Issue #193).
+        .onDisappear {
+            session.flushProgress()
+            sessionStore?.leave(session, resumable: resumable)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { session.flushProgress() }
         }
@@ -95,6 +106,12 @@ struct PracticeContainerView: View {
     private func handleClose() {
         sessionStore?.finish(session)
         onClose()
+    }
+
+    /// Startet nach „Neu starten"/„Falsche wiederholen" wieder eine Live Activity –
+    /// `complete` hat das Tracking am Rundenende gelöst (Issue #211).
+    private func rearmActivity() {
+        sessionStore?.begin(session, resumable: resumable)
     }
 
     private var emptyState: some View {

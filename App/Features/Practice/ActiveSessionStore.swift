@@ -48,12 +48,46 @@ final class ActiveSessionStore {
     /// Räumt die Session beim Schließen vollständig ab: Live Activity beenden und die
     /// Session freigeben (ein Deep-Link führt danach nicht mehr zurück). Ohne Argument
     /// beendet es die gerade aktive/getrackte Session; mit Argument nur, wenn es dieselbe
-    /// ist (auch nachdem `complete` das Tracking bereits gelöst hat).
+    /// ist (auch nachdem `complete` das Tracking bereits gelöst hat). Dabei wird nur
+    /// abgeräumt, was zu dieser Session gehört – eine pausierte „Heute"-Runde bleibt
+    /// erhalten, wenn danach eine andere Runde geschlossen wird.
     func finish(_ session: PracticeSession? = nil) {
-        if let session, active !== session, tracked !== session { return }
-        stopActivity()
-        tracked = nil
-        active = nil
+        guard let session else {
+            stopActivity()
+            tracked = nil
+            active = nil
+            return
+        }
+        if tracked === session {
+            stopActivity()
+            tracked = nil
+        }
+        if active === session { active = nil }
+    }
+
+    /// Entscheidet beim Verlassen der Übungs-View (auch Sheet wegwischen), ob die
+    /// Session freigegeben wird (Issue #193). Abgeräumt wird, wenn die Runde fertig
+    /// oder leer ist oder nicht aus der Live Activity wieder-präsentierbar wäre – sonst
+    /// blieben Zusammenfassung bzw. eine eingefrorene Live Activity hängen. Nur eine
+    /// laufende „Heute"-Runde bleibt bewusst aktiv, damit ein Tipp auf die Live Activity
+    /// in sie zurückführt.
+    func leave(_ session: PracticeSession, resumable: Bool) {
+        guard !resumable || session.isFinished || session.total == 0 else { return }
+        finish(session)
+    }
+
+    /// Ob für `session` gerade eine Live Activity geführt wird.
+    func isTracking(_ session: PracticeSession) -> Bool {
+        tracked === session
+    }
+
+    /// Beendet beim App-Start Live Activities, die ein früherer (beendeter) App-Prozess
+    /// zurückgelassen hat – ohne Prozess dahinter würden sie bis zu 8 h stehen bleiben.
+    func endOrphanedActivities() {
+        let ownID = activity?.id
+        for orphan in Activity<PracticeActivityAttributes>.activities where orphan.id != ownID {
+            Task { await orphan.end(nil, dismissalPolicy: .immediate) }
+        }
     }
 
     // MARK: - ActivityKit
