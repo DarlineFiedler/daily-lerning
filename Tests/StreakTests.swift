@@ -15,11 +15,20 @@ final class StreakTests: XCTestCase {
         cal.date(from: DateComponents(year: y, month: m, day: d, hour: 10))!
     }
 
+    private func cday(_ y: Int, _ m: Int, _ d: Int) -> CalendarDay {
+        CalendarDay(year: y, month: m, day: d)
+    }
+
+    /// Wochenbeginn (als Kalendertag) der Woche, die `date` enthält.
+    private func week(of date: Date) -> CalendarDay {
+        CalendarDay(cal.startOfWeek(for: date), calendar: cal)
+    }
+
     /// Frischer Zustand mit gesetztem Wochen-Anker (keine Erst-Vergabe), damit
     /// Grant-Effekte in Streak-Tests nicht stören. Optional Startjoker.
     private func state(current: Int = 0, last: Date?, jokers: Int = 0, anchorWeekOf date: Date) -> StreakState {
-        StreakState(current: current, longest: current, lastActiveDay: last,
-                    jokers: jokers, weekAnchor: cal.startOfWeek(for: date), jokerUses: [])
+        StreakState(current: current, longest: current, lastActiveDay: last.map { CalendarDay($0, calendar: cal) },
+                    jokers: jokers, weekAnchor: week(of: date), jokerUses: [])
     }
 
     private func register(_ s: StreakState, on date: Date) -> StreakState {
@@ -60,7 +69,7 @@ final class StreakTests: XCTestCase {
         let s = register(start, on: day(2026, 7, 17)) // 16. verpasst → 1 Joker
         XCTAssertEqual(s.current, 6, "Streak läuft weiter")
         XCTAssertEqual(s.jokers, 1, "Ein Joker verbraucht")
-        XCTAssertEqual(s.jokerUses.map { cal.startOfDay(for: $0) }, [cal.startOfDay(for: day(2026, 7, 16))])
+        XCTAssertEqual(s.jokerUses, [cday(2026, 7, 16)])
     }
 
     func testTwoMissedDaysConsumeTwoJokers() {
@@ -82,7 +91,7 @@ final class StreakTests: XCTestCase {
     // MARK: - Wöchentliche Joker-Vergabe
 
     func testWeeklyJokerGrantedEachWeek() {
-        var s = StreakState(jokers: 0, weekAnchor: cal.startOfWeek(for: day(2026, 7, 6))) // Mo 6.7.
+        var s = StreakState(jokers: 0, weekAnchor: week(of: day(2026, 7, 6))) // Mo 6.7.
         s = s.grantingJokers(asOf: day(2026, 7, 13), calendar: cal, max: maxJokers) // +1 Woche
         XCTAssertEqual(s.jokers, 1)
         s = s.grantingJokers(asOf: day(2026, 7, 20), calendar: cal, max: maxJokers) // +1 Woche
@@ -90,21 +99,21 @@ final class StreakTests: XCTestCase {
     }
 
     func testGrantIsIdempotentWithinSameWeek() {
-        var s = StreakState(jokers: 1, weekAnchor: cal.startOfWeek(for: day(2026, 7, 6)))
+        var s = StreakState(jokers: 1, weekAnchor: week(of: day(2026, 7, 6)))
         s = s.grantingJokers(asOf: day(2026, 7, 7), calendar: cal, max: maxJokers)
         s = s.grantingJokers(asOf: day(2026, 7, 9), calendar: cal, max: maxJokers)
         XCTAssertEqual(s.jokers, 1, "Innerhalb derselben Woche keine weitere Vergabe")
     }
 
     func testJokersAreCappedAtMaximum() {
-        var s = StreakState(jokers: 2, weekAnchor: cal.startOfWeek(for: day(2026, 7, 6)))
+        var s = StreakState(jokers: 2, weekAnchor: week(of: day(2026, 7, 6)))
         // 5 Wochen später → +5, aber Deckel bei maxJokers
         s = s.grantingJokers(asOf: day(2026, 8, 10), calendar: cal, max: maxJokers)
         XCTAssertEqual(s.jokers, maxJokers)
     }
 
     func testMultipleElapsedWeeksGrantMultipleJokers() {
-        var s = StreakState(jokers: 0, weekAnchor: cal.startOfWeek(for: day(2026, 7, 6)))
+        var s = StreakState(jokers: 0, weekAnchor: week(of: day(2026, 7, 6)))
         s = s.grantingJokers(asOf: day(2026, 7, 20), calendar: cal, max: maxJokers) // 2 Wochen → +2
         XCTAssertEqual(s.jokers, 2)
     }
@@ -140,15 +149,16 @@ final class StreakTests: XCTestCase {
     func testHistoryOlderThanRetentionIsPruned() {
         // Registrierdatum liegt `historyRetentionDays` nach `keep`; die Grenze fällt
         // damit genau auf `keep`, sodass `stale` (1 Tag davor) herausfällt.
-        let keep = day(2026, 7, 16)
-        let register = cal.date(byAdding: .day, value: StreakState.historyRetentionDays, to: keep)!
-        let stale = cal.date(byAdding: .day, value: -1, to: keep)!
-        var s = StreakState(lastActiveDay: keep, weekAnchor: cal.startOfWeek(for: keep),
+        let keepDate = day(2026, 7, 16)
+        let keep = cday(2026, 7, 16)
+        let register = cal.date(byAdding: .day, value: StreakState.historyRetentionDays, to: keepDate)!
+        let stale = keep.adding(days: -1)
+        var s = StreakState(lastActiveDay: keep, weekAnchor: week(of: keepDate),
                             jokerUses: [stale], activeDays: [stale, keep])
         s = s.registeringActivity(on: register, calendar: cal, maxJokers: maxJokers)
-        let active = Set(s.activeDays.map { cal.startOfDay(for: $0) })
-        XCTAssertFalse(active.contains(cal.startOfDay(for: stale)), "Zu alte aktive Tage werden entfernt")
-        XCTAssertTrue(active.contains(cal.startOfDay(for: keep)), "Tage genau an der Grenze bleiben erhalten")
+        let active = Set(s.activeDays)
+        XCTAssertFalse(active.contains(stale), "Zu alte aktive Tage werden entfernt")
+        XCTAssertTrue(active.contains(keep), "Tage genau an der Grenze bleiben erhalten")
         XCTAssertTrue(s.jokerUses.isEmpty, "Zu alte Joker-Einsätze werden entfernt")
     }
 
@@ -158,17 +168,15 @@ final class StreakTests: XCTestCase {
         var s = register(StreakState(), on: day(2026, 7, 15))
         s = register(s, on: day(2026, 7, 16))
         s = register(s, on: day(2026, 7, 16)) // selber Tag → kein Duplikat
-        XCTAssertEqual(s.activeDays.map { cal.startOfDay(for: $0) },
-                       [cal.startOfDay(for: day(2026, 7, 15)), cal.startOfDay(for: day(2026, 7, 16))])
+        XCTAssertEqual(s.activeDays, [cday(2026, 7, 15), cday(2026, 7, 16)])
     }
 
     func testJokerBridgedDayIsNotAnActiveDay() {
         // 16. wird per Joker gerettet – zählt nicht als aktiver (gelernter) Tag.
         let start = state(current: 5, last: day(2026, 7, 15), jokers: 1, anchorWeekOf: day(2026, 7, 15))
         let s = register(start, on: day(2026, 7, 17))
-        let active = Set(s.activeDays.map { cal.startOfDay(for: $0) })
-        XCTAssertTrue(active.contains(cal.startOfDay(for: day(2026, 7, 17))))
-        XCTAssertFalse(active.contains(cal.startOfDay(for: day(2026, 7, 16))))
+        XCTAssertTrue(s.activeDays.contains(cday(2026, 7, 17)))
+        XCTAssertFalse(s.activeDays.contains(cday(2026, 7, 16)))
     }
 
     // MARK: - Zusammenspiel: Wochenjoker deckt verpassten Tag beim nächsten Üben
@@ -176,11 +184,60 @@ final class StreakTests: XCTestCase {
     func testWeeklyJokerCoversMissedDayOnNextActivity() {
         // Aktiv So 12.7. (Streak 3), Mo 13.7. verpasst, wieder aktiv Di 14.7.
         // In der neuen Woche wird ein Joker vergeben, der den Montag rettet.
-        var s = StreakState(current: 3, longest: 3, lastActiveDay: day(2026, 7, 12),
-                            jokers: 0, weekAnchor: cal.startOfWeek(for: day(2026, 7, 12)))
+        var s = StreakState(current: 3, longest: 3, lastActiveDay: cday(2026, 7, 12),
+                            jokers: 0, weekAnchor: week(of: day(2026, 7, 12)))
         s = register(s, on: day(2026, 7, 14))
         XCTAssertEqual(s.current, 4, "Streak läuft dank Wochenjoker weiter")
         XCTAssertEqual(s.jokers, 0, "Der neu vergebene Wochenjoker wurde direkt verbraucht")
         XCTAssertEqual(s.jokerUses.count, 1)
+    }
+
+    // MARK: - Zeitzonenwechsel (#190, #216)
+
+    private func calendar(_ identifier: String) -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.firstWeekday = 2
+        c.timeZone = TimeZone(identifier: identifier)!
+        return c
+    }
+
+    private func date(_ y: Int, _ m: Int, _ d: Int, hour: Int, in c: Calendar) -> Date {
+        c.date(from: DateComponents(year: y, month: m, day: d, hour: hour))!
+    }
+
+    func testWestwardTimeZoneChangeKeepsStreakWithoutJoker() {
+        // #190: Am 23.11. in Berlin geübt, am 24.11. in London → direkter Folgetag.
+        let berlin = calendar("Europe/Berlin")
+        let london = calendar("Europe/London")
+        let anchor = CalendarDay(berlin.startOfWeek(for: date(2026, 11, 23, hour: 9, in: berlin)), calendar: berlin)
+        var s = StreakState(current: 4, longest: 4, lastActiveDay: cday(2026, 11, 22), jokers: 2, weekAnchor: anchor)
+        s = s.registeringActivity(on: date(2026, 11, 23, hour: 9, in: berlin), calendar: berlin, maxJokers: maxJokers)
+        s = s.registeringActivity(on: date(2026, 11, 24, hour: 9, in: london), calendar: london, maxJokers: maxJokers)
+        XCTAssertEqual(s.current, 6, "Folgetag zählt trotz Zeitzonenwechsel als lückenlos")
+        XCTAssertEqual(s.jokers, 2, "Kein Joker verbraucht")
+        XCTAssertTrue(s.jokerUses.isEmpty)
+        XCTAssertEqual(s.activeDays, [cday(2026, 11, 23), cday(2026, 11, 24)])
+    }
+
+    func testDisplayStreakSurvivesWestwardTimeZoneChange() {
+        let berlin = calendar("Europe/Berlin")
+        let la = calendar("America/Los_Angeles")
+        let s = StreakState().registeringActivity(on: date(2026, 11, 23, hour: 1, in: berlin),
+                                                  calendar: berlin, maxJokers: maxJokers)
+        // Am 24.11. (Ortszeit LA) ist der 23.11. „gestern" → Streak lebt ohne Joker.
+        var noJoker = s
+        noJoker.jokers = 0
+        XCTAssertEqual(noJoker.displayStreak(asOf: date(2026, 11, 24, hour: 20, in: la), calendar: la, maxJokers: maxJokers), 1)
+    }
+
+    func testEastwardTimeZoneChangeStillGrantsWeeklyJoker() {
+        // #216: Anker = Wochenbeginn in Berlin, Folgewoche in Tokyo → 1 Joker.
+        let berlin = calendar("Europe/Berlin")
+        let tokyo = calendar("Asia/Tokyo")
+        let anchor = CalendarDay(berlin.startOfWeek(for: date(2026, 11, 18, hour: 12, in: berlin)), calendar: berlin)
+        let s = StreakState(jokers: 0, weekAnchor: anchor)
+            .grantingJokers(asOf: date(2026, 11, 23, hour: 12, in: tokyo), calendar: tokyo, max: maxJokers)
+        XCTAssertEqual(s.jokers, 1)
+        XCTAssertEqual(s.weekAnchor, cday(2026, 11, 23))
     }
 }
