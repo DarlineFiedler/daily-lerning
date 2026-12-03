@@ -18,9 +18,12 @@ struct CalendarDay: Hashable, Comparable {
         self.day = day
     }
 
-    /// Der Kalendertag, in den `date` im übergebenen Kalender (inkl. Zeitzone) fällt.
+    /// Der Kalendertag, in den `date` in der Zeitzone des übergebenen Kalenders fällt.
+    /// Jahr/Monat/Tag sind immer gregorianisch – auch wenn das Gerät z. B. den
+    /// buddhistischen, japanischen oder islamischen Kalender nutzt –, damit Key und
+    /// Tagesarithmetik zueinander passen.
     init(_ date: Date, calendar: Calendar) {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        let c = Self.gregorian(in: calendar.timeZone).dateComponents([.year, .month, .day], from: date)
         self.init(year: c.year ?? 1970, month: c.month ?? 1, day: c.day ?? 1)
     }
 
@@ -28,17 +31,22 @@ struct CalendarDay: Hashable, Comparable {
     /// (`timeIntervalSince1970`) in der Zone gespeichert, in der geübt wurde. Der Wert
     /// ist also immer eine lokale Mitternacht – auf die *nächstgelegene* Mitternacht im
     /// aktuellen Kalender gerundet, ergibt das den gemeinten Tag, solange sich die
-    /// Zeitzone seitdem um weniger als 12 Stunden verschoben hat.
+    /// Zeitzone seitdem um weniger als 12 Stunden verschoben hat. Bei größeren Sprüngen
+    /// (z. B. Tokyo → Hawaii) ist die Speicherzone nicht mehr rekonstruierbar; die
+    /// Migration läuft aber einmalig beim ersten Start nach dem Update, also fast immer
+    /// in derselben Zone, in der zuletzt geübt wurde.
     init(legacyTimestamp: Double, calendar: Calendar) {
         self.init(Date(timeIntervalSince1970: legacyTimestamp + 12 * 3600), calendar: calendar)
     }
 
     /// Fester Rechenkalender (gregorianisch, UTC) für Tagesarithmetik.
-    private static let utc: Calendar = {
+    private static let utc = gregorian(in: TimeZone(identifier: "UTC") ?? TimeZone(secondsFromGMT: 0) ?? .current)
+
+    private static func gregorian(in timeZone: TimeZone) -> Calendar {
         var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "UTC") ?? TimeZone(secondsFromGMT: 0) ?? .current
+        c.timeZone = timeZone
         return c
-    }()
+    }
 
     private var components: DateComponents {
         DateComponents(year: year, month: month, day: day)
@@ -49,9 +57,10 @@ struct CalendarDay: Hashable, Comparable {
         Self.utc.date(from: components) ?? Date(timeIntervalSince1970: 0)
     }
 
-    /// Tagesanfang dieses Kalendertags im übergebenen Kalender (für die Anzeige).
+    /// Tagesanfang dieses Kalendertags in der Zeitzone des übergebenen Kalenders (für die Anzeige).
     func start(in calendar: Calendar) -> Date {
-        calendar.date(from: components).map { calendar.startOfDay(for: $0) } ?? utcStart
+        let local = Self.gregorian(in: calendar.timeZone)
+        return local.date(from: components).map { local.startOfDay(for: $0) } ?? utcStart
     }
 
     /// Anzahl Kalendertage von `self` bis `other` (negativ, wenn `other` davor liegt).
@@ -74,7 +83,9 @@ struct CalendarDay: Hashable, Comparable {
 
     /// Parst einen `yyyy-MM-dd`-Schlüssel; `nil` bei ungültigem Format oder Datum.
     init?(key: String) {
-        let parts = key.split(separator: "-").compactMap { Int($0) }
+        let pieces = key.split(separator: "-", omittingEmptySubsequences: false)
+        guard pieces.map(\.count) == [4, 2, 2], pieces.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return nil }
+        let parts = pieces.compactMap { Int($0) }
         guard parts.count == 3, (1 ... 12).contains(parts[1]), (1 ... 31).contains(parts[2]) else { return nil }
         let candidate = CalendarDay(year: parts[0], month: parts[1], day: parts[2])
         // Ungültige Tage wie 31.02. würden vom Kalender still auf den 03.03. verschoben.

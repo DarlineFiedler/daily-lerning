@@ -22,7 +22,8 @@ final class CalendarDayTests: XCTestCase {
     }
 
     func testInvalidKeysAreRejected() {
-        for key in ["", "2026-13-01", "2026-02-31", "2026-1", "abcd-ef-gh", "2026-00-10"] {
+        for key in ["", "2026-13-01", "2026-02-31", "2026-1", "abcd-ef-gh", "2026-00-10",
+                    "2026-3-7", "2026-03-07-", "-2026-03-07", "+026-03-07"] {
             XCTAssertNil(CalendarDay(key: key), key)
         }
     }
@@ -59,6 +60,21 @@ final class CalendarDayTests: XCTestCase {
         let expected = CalendarDay(year: 2026, month: 11, day: 23)
         for zone in ["Europe/Berlin", "Europe/London", "Asia/Tokyo", "America/New_York"] {
             XCTAssertEqual(CalendarDay(legacyTimestamp: legacy, calendar: calendar(zone)), expected, zone)
+        }
+    }
+
+    func testNonGregorianDeviceCalendarStillUsesGregorianDays() {
+        // Gerät mit buddhistischem/japanischem/islamischem Kalender: Key und Arithmetik bleiben gregorianisch.
+        let instant = calendar("Asia/Bangkok").date(from: DateComponents(year: 2026, month: 11, day: 23, hour: 9))!
+        for id: Calendar.Identifier in [.buddhist, .japanese, .islamicUmmAlQura, .hebrew] {
+            var device = Calendar(identifier: id)
+            device.timeZone = TimeZone(identifier: "Asia/Bangkok")!
+            let day = CalendarDay(instant, calendar: device)
+            XCTAssertEqual(day, CalendarDay(year: 2026, month: 11, day: 23), "\(id)")
+            XCTAssertEqual(CalendarDay(key: day.key), day, "\(id)")
+            XCTAssertEqual(day.start(in: device), device.startOfDay(for: instant), "\(id)")
+            let nextDay = device.date(byAdding: .day, value: 1, to: instant)!
+            XCTAssertEqual(day.days(to: CalendarDay(nextDay, calendar: device)), 1, "\(id)")
         }
     }
 }

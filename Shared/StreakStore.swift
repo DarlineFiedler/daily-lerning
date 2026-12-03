@@ -225,15 +225,19 @@ enum StreakStore {
         }
     }
 
-    /// Liest eine Tagesliste in beiden Formaten (siehe `day(forKey:)`).
+    /// Liest eine Tagesliste in beiden Formaten (siehe `day(forKey:)`). Dedupliziert, weil
+    /// im alten Format derselbe Kalendertag nach einem Zonenwechsel am selben Tag als zwei
+    /// verschiedene Zeitstempel gespeichert sein kann.
     private static func days(forKey key: String, calendar: Calendar = .current) -> [CalendarDay] {
-        (d.array(forKey: key) ?? []).compactMap { value in
+        var seen = Set<CalendarDay>()
+        return (d.array(forKey: key) ?? []).compactMap { value -> CalendarDay? in
             switch value {
             case let string as String: CalendarDay(key: string)
             case let number as NSNumber: CalendarDay(legacyTimestamp: number.doubleValue, calendar: calendar)
             default: nil
             }
         }
+        .filter { seen.insert($0).inserted }
     }
 
     private static func setDay(_ value: CalendarDay?, forKey key: String) {
