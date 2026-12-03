@@ -96,10 +96,10 @@ struct RootView: View {
         .sheet(item: $deepLink) { item in
             WordRevealSheet(wordID: item.id).modifier(SheetEnvironment(localization: localization, sessionStore: sessionStore))
         }
-        .sheet(isPresented: $showReview) {
+        .sheet(isPresented: $showReview, onDismiss: AppContentRefresh.practiceSheetDismissed) {
             ReviewSessionView().modifier(SheetEnvironment(localization: localization, sessionStore: sessionStore))
         }
-        .sheet(isPresented: $showPracticeConfig) {
+        .sheet(isPresented: $showPracticeConfig, onDismiss: AppContentRefresh.practiceSheetDismissed) {
             PracticeConfigView().modifier(SheetEnvironment(localization: localization, sessionStore: sessionStore))
         }
         .sheet(isPresented: $showStreakDetail) {
