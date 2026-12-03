@@ -5,6 +5,10 @@ import Foundation
 /// Tagesbasiert (nicht SRS-Intervalle): Ein Wort ist „für heute erledigt", sobald es heute
 /// mindestens einmal bearbeitet wurde (`lastPracticedAt` = heute) – egal ob richtig oder falsch.
 /// Zentral definiert, damit `HomeView` und `ReviewSessionView` nicht auseinanderdriften.
+///
+/// Wörter aus archivierten Gruppen sind „pausiert" und zählen nie zum Tagesplan. Der Filter
+/// sitzt (zusätzlich zu evtl. Vorfiltern der Aufrufer) hier, damit ihn kein Aufrufer
+/// vergessen kann (Issue #197).
 enum DailyPlan {
     /// Was heute ansteht.
     enum Kind: Equatable {
@@ -57,13 +61,15 @@ enum DailyPlan {
 
     /// Teilt die Vokabeln in die Lern- (`learning`/`almostLearned`) und Wiederhol-Stufe
     /// (`learned`) auf und filtert jeweils die heute schon bearbeiteten heraus.
-    private static func partition(_ vocabs: [Vocab], now: Date) -> Partition {
+    /// Wörter aus archivierten Gruppen werden vorab verworfen.
+    private static func partition(_ allVocabs: [Vocab], now: Date) -> Partition {
         let calendar = Calendar.current
         func handledToday(_ vocab: Vocab) -> Bool {
             guard let last = vocab.lastPracticedAt else { return false }
             return calendar.isDate(last, inSameDayAs: now)
         }
 
+        let vocabs = allVocabs.filter { $0.group?.isArchived != true }
         let inProgress = vocabs.filter { $0.status == .learning || $0.status == .almostLearned }
         let learned = vocabs.filter { $0.status == .learned }
         return Partition(
