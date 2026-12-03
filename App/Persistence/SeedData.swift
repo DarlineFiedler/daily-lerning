@@ -17,6 +17,11 @@ enum SeedData {
         "Essen": ("#F97316", ["사과", "밥", "물", "김치"])
     ]
 
+    /// Der Alt-Seed wurde am 17.07.2026 entfernt (4ffd062). Beispielwörter sind daher
+    /// immer älter als dieser Stichtag (mit einem Tag Puffer). Später angelegte Wörter sind
+    /// garantiert eigene, auch wenn Gruppe, Farbe und Wort zufällig passen (Issue #204).
+    static let legacySeedCutoff = Date(timeIntervalSince1970: 1_784_332_800) // 2026-07-18 00:00 UTC
+
     /// Flag: Alt-Seed wurde bereits einmalig entfernt. Liegt in `UserDefaults.standard`,
     /// damit es „Alles zurücksetzen" (löscht die App-Group-Suite) und einen Wechsel der
     /// App-Group-Suite überlebt – sonst liefe die Bereinigung erneut (Issue #204).
@@ -47,18 +52,24 @@ enum SeedData {
         for group in groups where isLegacySeedGroup(group) {
             context.delete(group) // cascade löscht die zugehörigen Vokabeln
         }
-        context.saveOrLog()
-        // Flag erst nach dem Speichern setzen (sonst kein erneuter Versuch).
+        // Flag nur nach erfolgreichem Speichern setzen – sonst beim nächsten Start erneut versuchen.
+        guard context.saveOrLog() else {
+            context.rollback()
+            return
+        }
         defaults.set(true, forKey: removedFlagKey)
     }
 
     /// `true`, wenn die Gruppe unverändert eine der alten Beispielgruppen ist: gleicher Name,
-    /// Originalfarbe, nicht leer und nur Beispielwörter dieser Gruppe.
+    /// Originalfarbe, nicht leer und nur Beispielwörter dieser Gruppe, die alle vor dem
+    /// Stichtag `legacySeedCutoff` angelegt wurden.
     static func isLegacySeedGroup(_ group: VocabGroup) -> Bool {
         guard let legacy = legacyGroups[group.name],
               group.colorHex.caseInsensitiveCompare(legacy.colorHex) == .orderedSame,
               !group.vocabs.isEmpty
         else { return false }
-        return group.vocabs.allSatisfy { legacy.words.contains($0.word) }
+        return group.vocabs.allSatisfy {
+            legacy.words.contains($0.word) && $0.createdAt < legacySeedCutoff
+        }
     }
 }

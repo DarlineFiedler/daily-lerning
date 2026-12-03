@@ -37,12 +37,19 @@ final class SeedDataTests: XCTestCase {
 
     // MARK: - Helpers
 
+    /// Anlegedatum des ursprünglichen Seeds (Initial Commit, 15.07.2026).
+    private let seedDate = Date(timeIntervalSince1970: 1_784_131_200)
+
+    /// Legt eine Gruppe an. Wörter bekommen standardmäßig das alte Seed-Datum, damit
+    /// die übrigen Kriterien isoliert geprüft werden können.
     @discardableResult
-    private func makeGroup(_ name: String, color: String, words: [String]) -> VocabGroup {
+    private func makeGroup(_ name: String, color: String, words: [String], createdAt: Date? = nil) -> VocabGroup {
         let group = VocabGroup(name: name, colorHex: color)
         context.insert(group)
         for word in words {
-            context.insert(Vocab(word: word, meaning: "m", group: group))
+            let vocab = Vocab(word: word, meaning: "m", group: group)
+            vocab.createdAt = createdAt ?? seedDate
+            context.insert(vocab)
         }
         try? context.save()
         return group
@@ -67,6 +74,29 @@ final class SeedDataTests: XCTestCase {
         XCTAssertEqual(try groupNames(), [])
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Vocab>()), 0)
         XCTAssertTrue(defaults.bool(forKey: SeedData.removedFlagKey))
+    }
+
+    /// Review-Fall zu #204: Reset vor dem Fix hat das alte Flag gelöscht, danach entsteht eine
+    /// eigene „Essen"-Gruppe, die zufällig die Originalfarbe und nur Beispielwörter hat.
+    func testKeepsGroupWhoseWordsWereCreatedAfterSeedRemoval() throws {
+        makeGroup("Essen", color: "#F97316", words: ["김치", "밥", "물"], createdAt: .now)
+
+        runCleanup()
+
+        XCTAssertEqual(try groupNames(), ["Essen"])
+        XCTAssertTrue(defaults.bool(forKey: SeedData.removedFlagKey))
+    }
+
+    func testKeepsLegacyGroupWithOneWordAddedAfterCutoff() throws {
+        let group = makeGroup("Verben", color: "#22C55E", words: ["가다"])
+        let added = Vocab(word: "먹다", meaning: "m", group: group)
+        added.createdAt = SeedData.legacySeedCutoff
+        context.insert(added)
+        try context.save()
+
+        runCleanup()
+
+        XCTAssertEqual(try groupNames(), ["Verben"])
     }
 
     func testKeepsEmptyGroupWithLegacyName() throws {
