@@ -159,4 +159,32 @@ final class ActiveSessionStoreTests: XCTestCase {
         XCTAssertTrue(store.active === session)
         XCTAssertTrue(store.isTracking(session))
     }
+
+    /// Review-Fund zu #193: Eine weggewischte FAB-Runde darf eine pausierte „Heute"-Runde
+    /// nicht mit freigeben.
+    func testLeaveOfGroupRoundKeepsPausedResumableSession() {
+        let store = ActiveSessionStore()
+        let today = makeSingleCardSession()
+        store.begin(today, resumable: true)
+        store.leave(today, resumable: true) // mitten drin weggewischt → bleibt aktiv
+
+        let group = makeSingleCardSession()
+        store.begin(group, resumable: false)
+        store.leave(group, resumable: false)
+
+        XCTAssertTrue(store.active === today, "Pausierte „Heute“-Runde muss erhalten bleiben")
+        XCTAssertFalse(store.isTracking(group))
+    }
+
+    func testFinishOfActiveSessionKeepsOtherTrackedSession() {
+        let store = ActiveSessionStore()
+        let today = makeSingleCardSession()
+        store.begin(today, resumable: true)
+        let group = makeSingleCardSession()
+        store.begin(group, resumable: false)
+
+        store.finish(today)
+        XCTAssertNil(store.active)
+        XCTAssertTrue(store.isTracking(group), "Live Activity der laufenden Gruppen-Runde bleibt")
+    }
 }

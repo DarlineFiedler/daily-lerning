@@ -48,12 +48,21 @@ final class ActiveSessionStore {
     /// Räumt die Session beim Schließen vollständig ab: Live Activity beenden und die
     /// Session freigeben (ein Deep-Link führt danach nicht mehr zurück). Ohne Argument
     /// beendet es die gerade aktive/getrackte Session; mit Argument nur, wenn es dieselbe
-    /// ist (auch nachdem `complete` das Tracking bereits gelöst hat).
+    /// ist (auch nachdem `complete` das Tracking bereits gelöst hat). Dabei wird nur
+    /// abgeräumt, was zu dieser Session gehört – eine pausierte „Heute"-Runde bleibt
+    /// erhalten, wenn danach eine andere Runde geschlossen wird.
     func finish(_ session: PracticeSession? = nil) {
-        if let session, active !== session, tracked !== session { return }
-        stopActivity()
-        tracked = nil
-        active = nil
+        guard let session else {
+            stopActivity()
+            tracked = nil
+            active = nil
+            return
+        }
+        if tracked === session {
+            stopActivity()
+            tracked = nil
+        }
+        if active === session { active = nil }
     }
 
     /// Entscheidet beim Verlassen der Übungs-View (auch Sheet wegwischen), ob die
@@ -83,11 +92,6 @@ final class ActiveSessionStore {
 
     // MARK: - ActivityKit
 
-    /// Ab wann das System eine nicht mehr aktualisierte Live Activity als veraltet zeigt.
-    private static let staleAfter: TimeInterval = 15 * 60
-
-    private static var staleDate: Date { .now.addingTimeInterval(staleAfter) }
-
     private func state(for session: PracticeSession) -> PracticeActivityAttributes.ContentState {
         .init(total: session.total, position: session.position,
               correct: session.correctCount, wrong: session.wrongCount)
@@ -96,7 +100,7 @@ final class ActiveSessionStore {
     private func startActivity(for session: PracticeSession) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled, session.total > 0 else { return }
         stopActivity() // keine „hängende" Activity aus einer früheren Session offen lassen
-        let content = ActivityContent(state: state(for: session), staleDate: Self.staleDate)
+        let content = ActivityContent(state: state(for: session), staleDate: nil)
         activity = try? Activity.request(
             attributes: PracticeActivityAttributes(),
             content: content,
@@ -106,7 +110,7 @@ final class ActiveSessionStore {
 
     private func update(state: PracticeActivityAttributes.ContentState) async {
         guard let activity else { return }
-        await activity.update(ActivityContent(state: state, staleDate: Self.staleDate))
+        await activity.update(ActivityContent(state: state, staleDate: nil))
     }
 
     private func stopActivity() {
