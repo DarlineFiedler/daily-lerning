@@ -14,7 +14,8 @@ struct CardInputArming<CardID: Equatable>: ViewModifier {
 
     /// Wie lange nach dem Kartenwechsel Eingaben ignoriert werden. Deckt den
     /// Standard-Übergang (~0,35 s) ab, bleibt aber für den Lernfluss unauffällig.
-    static var armDelay: Duration {
+    /// (Berechnet, weil generische Typen keine gespeicherten statischen Properties erlauben.)
+    private static var armDelay: Duration {
         .milliseconds(400)
     }
 
@@ -24,8 +25,12 @@ struct CardInputArming<CardID: Equatable>: ViewModifier {
             .allowsHitTesting(armed)
             .task(id: cardID) {
                 armed = false
-                try? await Task.sleep(for: Self.armDelay)
-                armed = true
+                // Bei erneutem Kartenwechsel wird dieser Task abgebrochen; dann darf er
+                // die Sperre der neuen Karte nicht vorzeitig aufheben.
+                do {
+                    try await Task.sleep(for: Self.armDelay)
+                    armed = true
+                } catch {}
             }
     }
 }
