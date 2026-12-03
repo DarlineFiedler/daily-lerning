@@ -49,6 +49,8 @@ struct ExamContainerView: View {
                     card(for: item)
                         .padding(Theme.Spacing.m)
                         .id(session.index) // erzwingt frische State pro Wort
+                        // Doppel-Tipp darf nicht schon die nächste Karte beantworten (#203).
+                        .armedInput(for: session.index)
                 }
                 examRubric
             }
