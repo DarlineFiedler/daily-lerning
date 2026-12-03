@@ -10,7 +10,11 @@ import WidgetKit
 /// zurückgesetzte Onboarding-Flag zurück zur Begrüßung.
 enum AppReset {
     @MainActor
-    static func factoryReset(context: ModelContext) {
+    static func factoryReset(context: ModelContext, sessionStore: ActiveSessionStore) {
+        // 0) Laufende Session, Widget-Daten & Live Activity abräumen (Issue #200) – VOR dem
+        //    Löschen, damit keine Session mehr auf die gleich gelöschten Vokabeln zeigt.
+        clearTransientState(sessionStore: sessionStore)
+
         // 1) Alle Modelldaten löschen (lokaler SwiftData-Store).
         try? context.delete(model: Vocab.self)
         try? context.delete(model: VocabGroup.self)
@@ -18,10 +22,6 @@ enum AppReset {
 
         // 2) App-Einstellungen & Fortschritte (App-Group-Suite) komplett verwerfen.
         AppGroup.defaults.removePersistentDomain(forName: AppGroup.identifier)
-
-        // 2b) Widget-Daten & Live Activity abräumen (Issue #200) – NACH dem Verwerfen der
-        //     Defaults, damit der leere Snapshot die Standard-Widget-Einstellungen trägt.
-        clearWidgetState()
 
         // 3) App-lokale Standard-Defaults (Presets + „Heute"-Auswahl). Der Migrations-
         //    Marker in UserDefaults.standard bleibt bewusst erhalten, damit gelöschte
@@ -44,6 +44,8 @@ enum AppReset {
     }
 
     /// Räumt alles ab, was außerhalb des SwiftData-Stores noch Wortinhalte trägt (Issue #200):
+    /// - gibt die app-weite Session frei (`finish`), damit der Deep-Link `dailyhangul://session`
+    ///   keine Runde über gelöschte Vokabeln mehr wieder-präsentiert;
     /// - schreibt einen **leeren** Widget-Snapshot – sonst zeigt das Sperrbildschirm-Widget
     ///   gelöschte Wörter samt Bedeutung weiter (Datenschutz). Bewusst direkt und NICHT über
     ///   [[AppContentRefresh]] `afterVocabChange`, das bei flüchtigem Store nichts schreibt;
@@ -51,9 +53,11 @@ enum AppReset {
     /// - setzt die prozess-lokalen Refresh-Marker zurück, sodass der nächste Refresh sicher schreibt;
     /// - beendet alle laufenden Live Activities (auch „hängende" aus früheren Sessions).
     @MainActor
-    static func clearWidgetState() {
+    static func clearTransientState(sessionStore: ActiveSessionStore) {
+        sessionStore.finish()
         WidgetResultQueue.clear()
-        WidgetSnapshot.empty.save()
+        // Frisch statt `WidgetSnapshot.empty` (statisch, `generatedAt` vom ersten Zugriff).
+        WidgetSnapshot(words: [], settings: WidgetSettings(), generatedAt: .now).save()
         WidgetSnapshotWriter.resetCache()
         AppContentRefresh.lastActiveRefreshDay = nil
         for activity in Activity<PracticeActivityAttributes>.activities {
