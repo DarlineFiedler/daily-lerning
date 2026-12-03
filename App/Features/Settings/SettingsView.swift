@@ -485,7 +485,15 @@ struct SettingsView: View {
         let backup = pending.backup
         // Tatsächlich gelöschte Anzahl melden (kann von der Vorschau im Dialog abweichen,
         // falls sich der Store zwischenzeitlich geändert hat).
-        let removed = backup.apply(into: context, deleteMissing: replace)
+        let removed: (vocabs: Int, groups: Int)
+        do {
+            removed = try backup.apply(into: context, deleteMissing: replace)
+        } catch {
+            // `apply` bricht vor jeder Änderung ab bzw. rollt die Wiederherstellung zurück
+            // und protokolliert den Fehler – am Store hat sich nichts geändert (Issue #195).
+            DispatchQueue.main.async { restoreMessage = L("settings.backup.restoreFailed") }
+            return
+        }
         AppContentRefresh.afterVocabChange(context: context)
         let message = replace
             ? L("settings.backup.replaced", backup.vocabs.count, backup.groups.count,
