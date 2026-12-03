@@ -33,12 +33,7 @@ final class RegisterWidgetResultIntentTests: XCTestCase {
     /// Setzt die vom Reconciler beschriebenen, prozess-geteilten Stores zurück
     /// (Streak + Wochen-Log in `AppGroup.defaults`), damit Tests isoliert laufen.
     private func resetStores() {
-        let d = AppGroup.defaults
-        for key in [StreakKeys.current, StreakKeys.longest, StreakKeys.lastActiveDay,
-                    StreakKeys.jokers, StreakKeys.weekAnchor, StreakKeys.jokerUses,
-                    StreakKeys.activeDays, WeeklyReviewKeys.log] {
-            d.removeObject(forKey: key)
-        }
+        TestStores.resetStreakAndWeekly()
     }
 
     private func insert(_ word: String) -> Vocab {
@@ -97,6 +92,25 @@ final class RegisterWidgetResultIntentTests: XCTestCase {
     }
 
     // MARK: - perform() → Queue → Reconciler → Vocab
+
+    /// Widget-Tipp heute, die App öffnet aber erst einen Tag später: Das Ergebnis muss auf dem
+    /// TAP-Tag verbucht werden (Vokabel-Zeitstempel, Wochenrückblick, Streak), nicht auf dem
+    /// Drain-Tag.
+    func testLateDrainBooksResultOnTapDay() async throws {
+        let vocab = insert("듣다")
+
+        _ = try await RegisterWidgetResultIntent(wordID: vocab.id, correct: true).perform()
+        let tapDate = try XCTUnwrap(WidgetResultQueue.load().first?.date)
+        let drainDate = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: tapDate))
+
+        XCTAssertTrue(WidgetResultReconciler.drain(context: context, now: drainDate))
+
+        XCTAssertEqual(vocab.lastPracticedAt, tapDate)
+        XCTAssertEqual(WeeklyReviewStore.dayProgress(for: .practiced, asOf: tapDate), 1)
+        XCTAssertEqual(WeeklyReviewStore.dayProgress(for: .practiced, asOf: drainDate), 0,
+                       "Der Drain-Tag darf den Widget-Tipp nicht zugeschrieben bekommen")
+        XCTAssertEqual(StreakStore.displayStreak(asOf: tapDate), 1)
+    }
 
     /// Ende-zu-Ende: Widget-Tipp landet nach dem Drain der App im Vokabel-Modell.
     func testPerformThenDrainUpdatesVocab() async throws {

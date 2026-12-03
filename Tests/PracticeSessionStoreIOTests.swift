@@ -29,12 +29,7 @@ final class PracticeSessionStoreIOTests: XCTestCase {
     }
 
     private func resetStores() {
-        let d = AppGroup.defaults
-        for key in [StreakKeys.current, StreakKeys.longest, StreakKeys.lastActiveDay,
-                    StreakKeys.jokers, StreakKeys.weekAnchor, StreakKeys.jokerUses,
-                    StreakKeys.activeDays, WeeklyReviewKeys.log] {
-            d.removeObject(forKey: key)
-        }
+        TestStores.resetStreakAndWeekly()
     }
 
     private func makeVocabs(_ count: Int) -> [Vocab] {
