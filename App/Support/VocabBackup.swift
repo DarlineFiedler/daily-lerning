@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftData
 
 /// Vollständige, verlustfreie Sicherung aller Gruppen und Vokabeln als JSON.
@@ -239,16 +240,27 @@ extension VocabBackup {
     ///   fehlschlagenden Save zu simulieren).
     ///
     /// **Transaktional (Issue #195):** Entweder landet die ganze Sicherung auf der Platte
-    /// oder nichts. Scheitert der Fetch, wird nichts angefasst (sonst wären die id-Maps
-    /// leer und jede id würde doppelt angelegt); scheitert der Save, werden alle
-    /// Änderungen per `rollback()` verworfen. In beiden Fällen wird der Fehler geworfen,
-    /// damit das UI keinen Erfolg meldet.
+    /// oder nichts. Noch ungespeicherte, fremde Änderungen im Kontext werden VORHER
+    /// gespeichert, damit ein späteres `rollback()` nur die Wiederherstellung verwirft und
+    /// keine Nutzer-Bearbeitung mitreißt. Scheitert dieser Save oder der Fetch, wird nichts
+    /// angefasst (sonst wären die id-Maps leer und jede id würde doppelt angelegt);
+    /// scheitert der abschließende Save, werden die Änderungen der Wiederherstellung per
+    /// `rollback()` verworfen. Fehler werden protokolliert und geworfen, damit das UI
+    /// keinen Erfolg meldet.
     @MainActor @discardableResult
     func apply(into context: ModelContext, overwriteExisting: Bool = true,
                deleteMissing: Bool = false,
                save: (ModelContext) throws -> Void = { try $0.save() }) throws -> (vocabs: Int, groups: Int) {
-        let localGroups = try context.fetch(FetchDescriptor<VocabGroup>())
-        let localVocabs = try context.fetch(FetchDescriptor<Vocab>())
+        let localGroups: [VocabGroup]
+        let localVocabs: [Vocab]
+        do {
+            if context.hasChanges { try save(context) }
+            localGroups = try context.fetch(FetchDescriptor<VocabGroup>())
+            localVocabs = try context.fetch(FetchDescriptor<Vocab>())
+        } catch {
+            persistenceLog.error("Backup apply aborted before changes: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
         var groupByID: [UUID: VocabGroup] = [:]
         for g in localGroups {
             groupByID[g.id] = g
@@ -319,8 +331,9 @@ extension VocabBackup {
             try save(context)
         } catch {
             // Nichts halb Angewendetes im Kontext lassen – ein späteres Autosave
-            // schriebe sonst einen Teilstand.
+            // schriebe sonst einen Teilstand. Fremde Änderungen sind oben schon gesichert.
             context.rollback()
+            persistenceLog.error("Backup apply save failed, rolled back: \(error.localizedDescription, privacy: .public)")
             throw error
         }
         return removed

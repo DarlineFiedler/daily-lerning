@@ -90,4 +90,40 @@ final class VocabBackupTransactionTests: XCTestCase {
         XCTAssertFalse(freshContext.hasChanges)
         XCTAssertEqual(try freshContext.fetchCount(FetchDescriptor<Vocab>()), 1)
     }
+
+    /// Eine noch ungespeicherte Nutzer-Bearbeitung darf ein gescheiterter Restore nicht
+    /// mit zurückrollen: sie wird vorher gespeichert, nur die Wiederherstellung fällt weg.
+    func testFailedSaveKeepsUnrelatedPendingEdit() throws {
+        let (group, vocab) = try makeSampleData()
+        var backup = VocabBackup(from: [group], vocabs: [vocab])
+        backup.vocabs[0].meaning = "aus Sicherung"
+        vocab.emoji = "✏️" // ungespeichert
+
+        var calls = 0
+        XCTAssertThrowsError(try backup.apply(into: context) { ctx in
+            calls += 1
+            if calls > 1 { throw SaveFailure() }
+            try ctx.save()
+        })
+
+        XCTAssertEqual(calls, 2)
+        XCTAssertFalse(context.hasChanges)
+        let kept = try XCTUnwrap(try context.fetch(FetchDescriptor<Vocab>()).first)
+        XCTAssertEqual(kept.emoji, "✏️")
+        XCTAssertEqual(kept.meaning, "gehen")
+    }
+
+    /// Scheitert schon das Vorab-Speichern fremder Änderungen, wird die Sicherung gar
+    /// nicht angewendet und die offene Änderung bleibt unangetastet im Kontext.
+    func testFailedPreSaveAppliesNothing() throws {
+        let (group, vocab) = try makeSampleData()
+        var backup = VocabBackup(from: [group], vocabs: [vocab])
+        backup.vocabs[0].meaning = "aus Sicherung"
+        vocab.emoji = "✏️" // ungespeichert
+
+        XCTAssertThrowsError(try backup.apply(into: context) { _ in throw SaveFailure() })
+
+        XCTAssertEqual(vocab.emoji, "✏️")
+        XCTAssertEqual(vocab.meaning, "gehen")
+    }
 }

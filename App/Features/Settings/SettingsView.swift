@@ -488,7 +488,8 @@ struct SettingsView: View {
         do {
             removed = try backup.apply(into: context, deleteMissing: replace)
         } catch {
-            // `apply` hat bereits zurückgerollt – nichts wurde geändert (Issue #195).
+            // `apply` bricht vor jeder Änderung ab bzw. rollt die Wiederherstellung zurück
+            // und protokolliert den Fehler – am Store hat sich nichts geändert (Issue #195).
             DispatchQueue.main.async { restoreMessage = L("settings.backup.restoreFailed") }
             return
         }
