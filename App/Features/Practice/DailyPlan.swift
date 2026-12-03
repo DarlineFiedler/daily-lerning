@@ -6,8 +6,9 @@ import Foundation
 /// mindestens einmal bearbeitet wurde (`lastPracticedAt` = heute) – egal ob richtig oder falsch.
 /// Zentral definiert, damit `HomeView` und `ReviewSessionView` nicht auseinanderdriften.
 ///
-/// Wörter aus archivierten Gruppen sind „pausiert" und zählen nie zum Tagesplan – der
-/// Filter sitzt hier, damit kein Aufrufer ihn vergessen kann (Issue #197).
+/// Wörter aus archivierten Gruppen sind „pausiert" und zählen nie zum Tagesplan. Der Filter
+/// sitzt (zusätzlich zu evtl. Vorfiltern der Aufrufer) hier, damit ihn kein Aufrufer
+/// vergessen kann (Issue #197).
 enum DailyPlan {
     /// Was heute ansteht.
     enum Kind: Equatable {

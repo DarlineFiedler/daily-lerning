@@ -31,12 +31,10 @@ struct ReviewSessionView: View {
     /// Gecacht statt pro Render über alle Vokabeln berechnet; in `loadSelection` gefüllt.
     @State private var availableMeaningLanguages: [String] = []
 
-    /// Wörter aus nicht archivierten Gruppen – pausierte Wörter tauchen auch nicht als
-    /// Antwortoptionen (Distraktoren) auf (Issue #197).
-    private var activeVocabs: [Vocab] { allVocabs.filter { $0.group?.isArchived != true } }
-
     /// Heute noch offene Wörter (lernen bzw. wiederholen) – gleiche Logik wie die Home-Karte.
-    /// Archivierte Gruppen filtert `DailyPlan` selbst heraus.
+    /// Archivierte Gruppen filtert `DailyPlan` selbst heraus (#197). Der Distraktor-Pool bleibt
+    /// bewusst der ganze Wortschatz: Er liefert auch die Synonym-Erkennung und füllt
+    /// Multiple-Choice-Optionen, wenn nur wenige aktive Wörter existieren.
     private var dueVocabs: [Vocab] { DailyPlan.today(from: allVocabs).words }
 
     /// So viele Wörter werden diesen Durchgang tatsächlich abgefragt (Begrenzung
@@ -148,7 +146,7 @@ struct ReviewSessionView: View {
         meaningLanguageRaw = selection.meaningLanguageRaw
         let newSession = PracticeSession(
             vocabs: due,
-            distractorPool: activeVocabs,
+            distractorPool: allVocabs,
             config: PracticeConfig(statuses: [], direction: direction, modes: modes,
                                    wordLimit: wordLimit, meaningLanguage: meaningLanguage),
             context: context
