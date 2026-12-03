@@ -94,6 +94,13 @@ final class AppContentRefreshTests: XCTestCase {
 
     // MARK: - Signal an den Garten-Tab (#169)
 
+    /// Geschlossenes Übungs-Sheet der RootView → Notification an den Garten-Tab (#192).
+    func testPracticeSheetDismissedPostsNotification() {
+        let posted = XCTNSNotificationExpectation(name: .practiceSheetDismissed)
+        AppContentRefresh.practiceSheetDismissed()
+        wait(for: [posted], timeout: 1)
+    }
+
     /// Verbuchte Widget-Ergebnisse → Notification, damit gecachte Snapshots neu laden.
     func testOnAppActivePostsNotificationAfterReconcile() {
         let container = PersistenceController.makeContainer(inMemory: true)
