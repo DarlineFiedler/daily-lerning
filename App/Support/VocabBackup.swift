@@ -29,7 +29,10 @@ struct VocabBackup: Codable {
     static let maxFileBytes = 128 * 1024 * 1024
 
     var schemaVersion: Int = currentSchemaVersion
-    var exportedAt: Date = .now
+    /// Bewusst optional: der Inline-Default greift nur beim Erzeugen, nicht beim Decode.
+    /// Fehlt der Schlüssel (z.B. hand-editierte Datei), würde ein non-optionales Feld
+    /// `keyNotFound` werfen (vgl. Issue #189). Wird nur informativ geschrieben, nie gelesen.
+    var exportedAt: Date? = .now
     var groups: [GroupDTO]
     var vocabs: [VocabDTO]
 

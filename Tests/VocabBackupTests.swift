@@ -445,7 +445,6 @@ final class VocabBackupTests: XCTestCase {
         let json = """
         {
           "schemaVersion": 1,
-          "exportedAt": "2024-01-01T00:00:00.000Z",
           "groups": [
             {
               "id": "\(groupID.uuidString)",
@@ -471,6 +470,7 @@ final class VocabBackupTests: XCTestCase {
         }
         """
         let backup = try VocabBackup.decode(Data(json.utf8))
+        XCTAssertNil(backup.exportedAt) // fehlender Schlüssel → nil statt keyNotFound
         XCTAssertNil(backup.groups.first?.isArchived)
         XCTAssertNil(backup.vocabs.first?.totalWrongCount)
 
