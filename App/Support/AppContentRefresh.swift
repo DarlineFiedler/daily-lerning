@@ -85,6 +85,13 @@ enum AppContentRefresh {
         lastRefreshDay != Calendar.current.startOfDay(for: now)
     }
 
+    /// Ein Übungs-Sheet der RootView (Üben-FAB, Deep-Link `review`/`session`) wurde geschlossen
+    /// (#192). Ein Sheet-Dismiss löst kein `onAppear` des Garten-Tabs aus – darum explizit
+    /// signalisieren, damit gecachte Aktivitäts-/Challenge-Snapshots neu geladen werden.
+    static func practiceSheetDismissed() {
+        NotificationCenter.default.post(name: .practiceSheetDismissed, object: nil)
+    }
+
     /// Aktive (nicht archivierte) Wörter, nach Anlagedatum sortiert. Wörter aus
     /// archivierten Gruppen sind „pausiert" und gehören weder aufs Widget noch ins Badge.
     /// Die Traversierung der optionalen `group`-Beziehung ist im `#Predicate` heikel,
@@ -102,4 +109,8 @@ extension Notification.Name {
     /// und Aktivitäts-Log verbucht wurden (auf dem Main-Thread). Den Challenge-Fortschritt
     /// berühren Widget-Antworten nicht.
     static let widgetResultsReconciled = Notification.Name("AppContentRefresh.widgetResultsReconciled")
+
+    /// Gepostet von [[AppContentRefresh]] `practiceSheetDismissed`, wenn ein Übungs-Sheet der
+    /// RootView geschlossen wurde (Main-Thread, aus `onDismiss`).
+    static let practiceSheetDismissed = Notification.Name("AppContentRefresh.practiceSheetDismissed")
 }

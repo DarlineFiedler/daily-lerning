@@ -118,6 +118,10 @@ struct GardenHomeView: View {
             .onReceive(NotificationCenter.default.publisher(for: .widgetResultsReconciled)) { _ in
                 reloadSnapshots()
             }
+            // Übungsrunde über den Üben-FAB oder Deep-Link (Sheets der RootView) beendet (#192).
+            .onReceive(NotificationCenter.default.publisher(for: .practiceSheetDismissed)) { _ in
+                reloadSnapshots()
+            }
             // Nach der Übungssession neu laden – ein Sheet-Dismiss löst kein onAppear des
             // Präsentierenden aus.
             .sheet(isPresented: $showReview, onDismiss: reloadSnapshots) { ReviewSessionView() }
