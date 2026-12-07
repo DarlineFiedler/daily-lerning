@@ -10,7 +10,6 @@ options:
 settings:
   base:
     MARKETING_VERSION: "3.11.0"
-    MARKETING_VERSION: "3.11.0"
     CURRENT_PROJECT_VERSION: "90"
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
