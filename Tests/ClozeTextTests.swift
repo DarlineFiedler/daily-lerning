@@ -165,4 +165,45 @@ final class ClozeTextTests: XCTestCase {
         XCTAssertTrue(ClozeText.canCloze(Vocab(word: nfdWord, meaning: "Auto",
                                                example: "차가 빨라요".decomposedStringWithCanonicalMapping)))
     }
+
+    // MARK: - Antwortprüfung (#202)
+
+    func testWholeBlankedTokenIsCorrect() {
+        let example = "학교에서는 공부해요"
+        XCTAssertTrue(ClozeText.isCorrect(typed: "학교에서는", word: "학교", example: example))
+        XCTAssertTrue(ClozeText.isCorrect(typed: "학교", word: "학교", example: example))
+        XCTAssertTrue(ClozeText.isCorrect(typed: "  학교에서는  ", word: "학교", example: example))
+    }
+
+    func testSpacingAndEdgePunctuationAreIgnored() {
+        let example = "학교에서 공부해요."
+        XCTAssertTrue(ClozeText.isCorrect(typed: "학교 에서", word: "학교", example: example))
+        XCTAssertTrue(ClozeText.isCorrect(typed: "학교에서.", word: "학교", example: example))
+    }
+
+    func testOnlyTheSentenceEndingCounts() {
+        // Andere Partikel als im Satz: nicht akzeptiert – die Endung steht im Satz fest.
+        XCTAssertFalse(ClozeText.isCorrect(typed: "학교가", word: "학교", example: "학교에서는 공부해요"))
+        // Ein anderes Wort, das mit dem gesuchten beginnt und auf eine Partikel-Silbe
+        // endet, darf nicht als richtig gelten (Review-Befund: 수도 ≠ 수).
+        XCTAssertFalse(ClozeText.isCorrect(typed: "수도", word: "수", example: "수가 많아요"))
+        XCTAssertFalse(ClozeText.isCorrect(typed: "도로", word: "도", example: "도에 살아요"))
+    }
+
+    func testWrongOrEmptyInputIsWrong() {
+        let example = "학교에서는 공부해요"
+        XCTAssertFalse(ClozeText.isCorrect(typed: "학원에서는", word: "학교", example: example))
+        XCTAssertFalse(ClozeText.isCorrect(typed: "", word: "학교", example: example))
+        XCTAssertFalse(ClozeText.isCorrect(typed: " . ", word: "학교", example: example))
+        // Mehrere Vermutungen auf einmal bringen über den Token-Pfad keinen Punkt.
+        XCTAssertFalse(ClozeText.isCorrect(typed: "학원에서는, 학교에서는", word: "학교", example: example))
+    }
+
+    func testEveryOccurrenceAndMultiWordEntries() {
+        let example = "친구들이 와요. 친구를 만나요"
+        XCTAssertTrue(ClozeText.isCorrect(typed: "친구들이", word: "친구", example: example))
+        XCTAssertTrue(ClozeText.isCorrect(typed: "친구를", word: "친구", example: example))
+        XCTAssertTrue(ClozeText.isCorrect(typed: "여러 가지를", word: "여러 가지", example: "여러 가지를 샀어요"))
+        XCTAssertTrue(ClozeText.isCorrect(typed: "여러가지를", word: "여러 가지", example: "여러 가지를 샀어요"))
+    }
 }
