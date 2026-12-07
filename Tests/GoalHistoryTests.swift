@@ -57,6 +57,34 @@ final class GoalHistoryTests: XCTestCase {
         XCTAssertEqual(h.entry(on: day(2026, 7, 23), calendar: cal)?.weeklyTarget, 0)
     }
 
+    func testSnapshotRecordsGoalSwitchedOffOnLaterDay() {
+        // Ziel am 20. aktiv, am 23. abgeschaltet → 0/0-Eintrag am 23., damit das alte
+        // Ziel nicht über die Pause weiterläuft (#198).
+        var h = snapshot(GoalHistory(), daily: 5, weekly: 30, on: day(2026, 7, 20))
+        h = snapshot(h, daily: 0, weekly: 0, on: day(2026, 7, 23))
+        XCTAssertEqual(h.days.count, 2)
+        XCTAssertEqual(h.entry(on: day(2026, 7, 23), calendar: cal)?.dailyTarget, 0)
+        XCTAssertEqual(h.effectiveEntry(on: day(2026, 7, 25), calendar: cal)?.dailyTarget, 0)
+    }
+
+    func testSnapshotSkipsZeroGoalWhenAlreadySwitchedOff() {
+        // Nach dem Abschalten erzeugen weitere ziellose Tage keine neuen Null-Einträge.
+        var h = snapshot(GoalHistory(), daily: 5, weekly: 0, on: day(2026, 7, 20))
+        h = snapshot(h, daily: 0, weekly: 0, on: day(2026, 7, 21))
+        h = snapshot(h, daily: 0, weekly: 0, on: day(2026, 7, 22))
+        XCTAssertEqual(h.days.count, 2)
+        XCTAssertNil(h.entry(on: day(2026, 7, 22), calendar: cal))
+    }
+
+    func testEffectiveEntryIsLatestOnOrBeforeDay() {
+        var h = snapshot(GoalHistory(), daily: 3, weekly: 0, on: day(2026, 7, 10))
+        h = snapshot(h, daily: 7, weekly: 0, on: day(2026, 7, 20))
+        XCTAssertNil(h.effectiveEntry(on: day(2026, 7, 9), calendar: cal))
+        XCTAssertEqual(h.effectiveEntry(on: day(2026, 7, 10), calendar: cal)?.dailyTarget, 3)
+        XCTAssertEqual(h.effectiveEntry(on: day(2026, 7, 19), calendar: cal)?.dailyTarget, 3)
+        XCTAssertEqual(h.effectiveEntry(on: day(2026, 7, 25), calendar: cal)?.dailyTarget, 7)
+    }
+
     func testEntryIsNilForDayWithoutSnapshot() {
         let h = snapshot(GoalHistory(), daily: 5, weekly: 30, on: day(2026, 7, 23))
         XCTAssertNil(h.entry(on: day(2026, 7, 22), calendar: cal))
@@ -85,6 +113,31 @@ final class GoalHistoryTests: XCTestCase {
         let recent = cal.date(byAdding: .day, value: GoalHistory.retentionDays + 1, to: old)!
         h = snapshot(h, daily: 1, weekly: 5, on: recent)
         XCTAssertFalse(h.days.contains { cal.isDate($0.day, inSameDayAs: old) })
+    }
+
+    func testPruningKeepsLatestOldEntryAsAnchorAtCutoff() {
+        // Ein seit über `retentionDays` unverändertes Ziel darf nicht verloren gehen:
+        // Der jüngste alte Eintrag wird auf den Stichtag umdatiert.
+        let old = day(2026, 4, 1)
+        var h = snapshot(GoalHistory(), daily: 4, weekly: 0, on: old)
+        let recent = cal.date(byAdding: .day, value: GoalHistory.retentionDays + 10, to: old)!
+        h = snapshot(h, daily: 4, weekly: 0, on: recent)
+        let cutoff = cal.date(byAdding: .day, value: -GoalHistory.retentionDays,
+                              to: cal.startOfDay(for: recent))!
+        XCTAssertEqual(h.days.count, 2)
+        XCTAssertEqual(h.days.map(\.day).min(), cutoff)
+        XCTAssertEqual(h.effectiveEntry(on: cutoff, calendar: cal)?.dailyTarget, 4)
+    }
+
+    func testPruningDropsSwitchedOffAnchor() {
+        // Ein abgeschaltetes Ziel als Anker brächte nichts – es wird normal verworfen.
+        let old = day(2026, 4, 1)
+        var h = snapshot(GoalHistory(), daily: 4, weekly: 0, on: old)
+        h = snapshot(h, daily: 0, weekly: 0, on: cal.date(byAdding: .day, value: 1, to: old)!)
+        let recent = cal.date(byAdding: .day, value: GoalHistory.retentionDays + 10, to: old)!
+        h = snapshot(h, daily: 3, weekly: 0, on: recent)
+        XCTAssertEqual(h.days.count, 1)
+        XCTAssertEqual(h.days.first?.dailyTarget, 3)
     }
 
     // MARK: - Migration
