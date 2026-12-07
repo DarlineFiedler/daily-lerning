@@ -85,21 +85,34 @@ struct WeekBucket: Equatable {
     var hasActivity: Bool { practiced > 0 || newlyLearned > 0 || correct + wrong > 0 }
 }
 
+/// Persistenz-Keys eines `WeeklyActivity.DayEntry`. Auf Dateiebene statt verschachtelt,
+/// weil der synthetisierte `WeeklyActivity.CodingKeys` sonst die Namenssuche gewinnt.
+private enum DayEntryKeys: String, CodingKey {
+    case day, practicedIDs, newlyLearned, correctCount, wrongCount
+}
+
 /// Reiner, testbarer Aktivitäts-Log für den Wochenrückblick: pro Kalendertag ein
 /// Aggregat aus den *distinct* geübten Wort-IDs, der Anzahl neu auf „Gelernt"
 /// gestiegener Wörter sowie richtigen/falschen Antworten. Enthält keine Persistenz –
 /// `WeeklyReviewStore` lädt/speichert ihn (analog zu [[StreakStore]] / `StreakState`).
+///
+/// Tage sind zeitzonenneutrale `CalendarDay`s: Nach einem Zeitzonenwechsel trifft das
+/// Verbuchen weiter den Eintrag desselben Kalendertags, statt einen zweiten anzulegen (#199).
 struct WeeklyActivity: Codable, Equatable {
+
+    /// `userInfo`-Schlüssel für den Kalender, mit dem Alt-Einträge (absoluter Tagesanfang)
+    /// beim Decoding einem Kalendertag zugeordnet werden. Ohne Angabe gilt `.current`.
+    static let legacyCalendarKey = CodingUserInfoKey(rawValue: "weeklyActivity.legacyCalendar")!
 
     /// Aggregat eines einzelnen Kalendertags.
     struct DayEntry: Codable, Equatable {
-        var day: Date // Tagesanfang
+        var day: CalendarDay // gespeichert als `yyyy-MM-dd`
         var practicedIDs: Set<UUID> // eindeutige geübte Wörter → keine Doppelzählung
         var newlyLearned: Int // Wörter, die an diesem Tag erstmals „Gelernt" wurden
         var correctCount: Int // richtig beantwortete Antworten (für Trefferquote)
         var wrongCount: Int // falsch beantwortete Antworten (für Trefferquote)
 
-        init(day: Date, practicedIDs: Set<UUID>, newlyLearned: Int,
+        init(day: CalendarDay, practicedIDs: Set<UUID>, newlyLearned: Int,
              correctCount: Int = 0, wrongCount: Int = 0) {
             self.day = day
             self.practicedIDs = practicedIDs
@@ -111,17 +124,71 @@ struct WeeklyActivity: Codable, Equatable {
         // Migrationssicher: alte Logs (vor der Trefferquote) haben keine
         // `correctCount`/`wrongCount`-Keys – ohne dieses eigene Decoding würde der
         // synthetisierte Decoder scheitern und die gesamte Historie verwerfen.
+        // Bis Build 97 war `day` ein absoluter Tagesanfang (`Date`, als Zahl kodiert); der
+        // wird wie beim Streak (#190) auf die nächste lokale Mitternacht gerundet.
         init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            day = try c.decode(Date.self, forKey: .day)
+            let c = try decoder.container(keyedBy: DayEntryKeys.self)
+            if let key = try? c.decode(String.self, forKey: .day) {
+                guard let parsed = CalendarDay(key: key) else {
+                    throw DecodingError.dataCorruptedError(forKey: .day, in: c,
+                                                           debugDescription: "Ungültiger Tag: \(key)")
+                }
+                day = parsed
+            } else {
+                let legacy = try c.decode(Date.self, forKey: .day)
+                let calendar = decoder.userInfo[WeeklyActivity.legacyCalendarKey] as? Calendar ?? .current
+                day = CalendarDay(legacyTimestamp: legacy.timeIntervalSince1970, calendar: calendar)
+            }
             practicedIDs = try c.decode(Set<UUID>.self, forKey: .practicedIDs)
             newlyLearned = try c.decode(Int.self, forKey: .newlyLearned)
             correctCount = try c.decodeIfPresent(Int.self, forKey: .correctCount) ?? 0
             wrongCount = try c.decodeIfPresent(Int.self, forKey: .wrongCount) ?? 0
         }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: DayEntryKeys.self)
+            try c.encode(day.key, forKey: .day)
+            try c.encode(practicedIDs, forKey: .practicedIDs)
+            try c.encode(newlyLearned, forKey: .newlyLearned)
+            try c.encode(correctCount, forKey: .correctCount)
+            try c.encode(wrongCount, forKey: .wrongCount)
+        }
+
+        /// Fasst einen zweiten Eintrag desselben Tags in diesen zusammen.
+        mutating func absorb(_ other: DayEntry) {
+            practicedIDs.formUnion(other.practicedIDs)
+            newlyLearned += other.newlyLearned
+            correctCount += other.correctCount
+            wrongCount += other.wrongCount
+        }
     }
 
     var days: [DayEntry] = []
+
+    init(days: [DayEntry] = []) {
+        self.days = days
+    }
+
+    private enum ActivityKeys: String, CodingKey { case days }
+
+    /// Vor #199 konnte ein Zeitzonenwechsel zwei Einträge für denselben Kalendertag
+    /// erzeugen (Wörter doppelt gezählt). Nach der Migration fallen beide auf denselben
+    /// `CalendarDay` – sie werden hier zu einem Eintrag zusammengeführt.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ActivityKeys.self)
+        let decoded = try c.decodeIfPresent([DayEntry].self, forKey: .days) ?? []
+        var merged: [DayEntry] = []
+        var indexByDay: [CalendarDay: Int] = [:]
+        for entry in decoded {
+            if let index = indexByDay[entry.day] {
+                merged[index].absorb(entry)
+            } else {
+                indexByDay[entry.day] = merged.count
+                merged.append(entry)
+            }
+        }
+        days = merged
+    }
 
     /// Aufbewahrungsfenster (Tage). Deckt neben dem Wochenrückblick (letzte + Vorwoche)
     /// auch die ~13 Wochen der Lernkurve (#40) und die 3-Monats-Heatmap (#54) ab.
@@ -133,7 +200,7 @@ struct WeeklyActivity: Codable, Equatable {
     func recording(wordID: UUID, becameLearned: Bool, correct: Bool,
                    on date: Date, calendar: Calendar) -> WeeklyActivity {
         var copy = self
-        let day = calendar.startOfDay(for: date)
+        let day = CalendarDay(date, calendar: calendar)
         if let index = copy.days.firstIndex(where: { $0.day == day }) {
             copy.days[index].practicedIDs.insert(wordID)
             if becameLearned { copy.days[index].newlyLearned += 1 }
@@ -145,7 +212,7 @@ struct WeeklyActivity: Codable, Equatable {
                                       correctCount: correct ? 1 : 0,
                                       wrongCount: correct ? 0 : 1))
         }
-        copy.pruneHistory(before: date, calendar: calendar)
+        copy.pruneHistory(before: day)
         return copy
     }
 
@@ -182,7 +249,7 @@ struct WeeklyActivity: Codable, Equatable {
     /// Zwischenstand des HEUTIGEN Tages – Basis für das Tagesziel. `0/0`, wenn für den
     /// Tag noch kein Eintrag existiert.
     func dayTotals(on date: Date, calendar: Calendar) -> (practiced: Int, learned: Int) {
-        let day = calendar.startOfDay(for: date)
+        let day = CalendarDay(date, calendar: calendar)
         guard let entry = days.first(where: { $0.day == day }) else { return (0, 0) }
         return (entry.practicedIDs.count, entry.newlyLearned)
     }
@@ -206,11 +273,11 @@ struct WeeklyActivity: Codable, Equatable {
     /// Dict (der Aufrufer wertet sie als 0).
     func dailyPracticed(days count: Int, asOf date: Date, calendar: Calendar) -> [Date: Int] {
         guard count > 0 else { return [:] }
-        let start = calendar.startOfDay(for: date)
-        guard let cutoff = calendar.date(byAdding: .day, value: -(count - 1), to: start) else { return [:] }
+        let today = CalendarDay(date, calendar: calendar)
+        let cutoff = today.adding(days: -(count - 1))
         var result: [Date: Int] = [:]
-        for entry in days where entry.day >= cutoff && entry.day <= start {
-            result[entry.day] = entry.practicedIDs.count
+        for entry in days where entry.day >= cutoff && entry.day <= today {
+            result[entry.day.start(in: calendar)] = entry.practicedIDs.count
         }
         return result
     }
@@ -223,13 +290,13 @@ struct WeeklyActivity: Codable, Equatable {
     /// auf (nicht wochenweit dedupliziert). So trägt jeder Übungstag bei – auch wenn
     /// dasselbe Wort an mehreren Tagen wiederholt wird –, konsistent zum Tagesziel.
     private func totals(forWeekStarting weekStart: Date, calendar: Calendar) -> WeekBucket {
-        let empty = WeekBucket(weekStart: weekStart, practiced: 0, newlyLearned: 0, correct: 0, wrong: 0)
-        guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) else { return empty }
+        let firstDay = CalendarDay(weekStart, calendar: calendar)
+        let weekEnd = firstDay.adding(days: 7)
         var practiced = 0
         var learned = 0
         var correct = 0
         var wrong = 0
-        for entry in days where entry.day >= weekStart && entry.day < weekEnd {
+        for entry in days where entry.day >= firstDay && entry.day < weekEnd {
             practiced += entry.practicedIDs.count // Summe der je Tag distinct geübten Wörter
             learned += entry.newlyLearned
             correct += entry.correctCount
@@ -240,9 +307,8 @@ struct WeeklyActivity: Codable, Equatable {
     }
 
     /// Entfernt Tageseinträge, die älter als `retentionDays` sind.
-    private mutating func pruneHistory(before date: Date, calendar: Calendar) {
-        let start = calendar.startOfDay(for: date)
-        guard let cutoff = calendar.date(byAdding: .day, value: -Self.retentionDays, to: start) else { return }
+    private mutating func pruneHistory(before today: CalendarDay) {
+        let cutoff = today.adding(days: -Self.retentionDays)
         days.removeAll { $0.day < cutoff }
     }
 }

@@ -143,7 +143,7 @@ struct GoalStats {
                                 uniquingKeysWith: { first, _ in first })
         totalsByDay = Dictionary(
             activity.days.map {
-                (calendar.startOfDay(for: $0.day), ($0.practicedIDs.count, $0.newlyLearned))
+                ($0.day.start(in: calendar), ($0.practicedIDs.count, $0.newlyLearned))
             },
             uniquingKeysWith: { first, _ in first }
         )
@@ -221,7 +221,7 @@ struct GoalStats {
     func bestGoalStreak(asOf today: Date = .now) -> Int {
         let end = calendar.startOfDay(for: today)
         // Frühester relevanter Tag: der älteste mit Aktivität oder Ziel-Snapshot.
-        let earliest = (activity.days.map(\.day) + history.days.map(\.day)).min()
+        let earliest = (activity.days.map { $0.day.start(in: calendar) } + history.days.map(\.day)).min()
         guard let start = earliest.map({ calendar.startOfDay(for: $0) }) else { return 0 }
         var best = 0
         var run = 0

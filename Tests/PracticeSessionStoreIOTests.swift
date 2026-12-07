@@ -174,7 +174,7 @@ final class PracticeSessionStoreIOTests: XCTestCase {
         session.flushProgress()
         session.submit(correct: true)
 
-        let today = Calendar.current.startOfDay(for: .now)
+        let today = CalendarDay(.now, calendar: .current)
         let entry = try XCTUnwrap(WeeklyReviewStore.loadActivity().days.first { $0.day == today })
         XCTAssertEqual(entry.correctCount, 2)
         XCTAssertEqual(entry.wrongCount, 1)
