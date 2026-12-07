@@ -26,6 +26,8 @@ enum AppReset {
         // 3) App-lokale Standard-Defaults (Presets + „Heute"-Auswahl). Der Migrations-
         //    Marker in UserDefaults.standard bleibt bewusst erhalten, damit gelöschte
         //    Daten nicht aus dem alten App-Group-Store zurückwandern (siehe StoreMigration).
+        //    Ebenso bleibt das Seed-Flag (`SeedData.removedFlagKey`) erhalten, sonst löschte
+        //    die Alt-Seed-Bereinigung später eigene Gruppen „Verben"/„Essen" (Issue #204).
         PracticePresetStore.resetAll()
         ["reviewDirection", "reviewModes", "reviewWordLimit", "reviewMeaningLanguage"]
             .forEach { UserDefaults.standard.removeObject(forKey: $0) }
