@@ -304,4 +304,17 @@ final class VocabCSVTests: XCTestCase {
         XCTAssertEqual(rows.map(\.word), ["물", "안녕", "먹다"])
         XCTAssertEqual(rows.last?.meaning, "essen")
     }
+
+    func testStrayMidFieldQuotesDoNotMergeLines() {
+        // Quotes mitten im Feld öffnen kein gequotetes Feld – zwei verirrte `"` auf
+        // verschiedenen Zeilen dürfen die Zeilen dazwischen nicht verschmelzen.
+        let rows = VocabCSV.parse("물;Wasser \"kalt\n안녕;hallo\n먹다;essen\"\n가다;gehen")
+        XCTAssertEqual(rows.map(\.word), ["물", "안녕", "먹다", "가다"])
+    }
+
+    func testQuotedFieldAfterLeadingSpaceKeepsLineBreak() {
+        let rows = VocabCSV.parse("가다; gehen; \"Zeile1\nZeile2\"\n먹다;essen")
+        XCTAssertEqual(rows.first?.example, "Zeile1\nZeile2")
+        XCTAssertEqual(rows.count, 2)
+    }
 }

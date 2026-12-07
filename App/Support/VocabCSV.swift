@@ -183,41 +183,64 @@ enum VocabCSV {
     }
 
     /// Zerlegt den Gesamttext in Datensätze. Ein Zeilenumbruch beendet einen Datensatz
-    /// nur außerhalb von `"…"`-Quotes, sodass gequotete mehrzeilige Felder zusammen-
-    /// bleiben (`""` schaltet den Quote-Zustand zweimal um, bleibt also neutral). Die
-    /// Quotes bleiben stehen – `splitFields` löst sie danach auf. `\r\n` ist in Swift
-    /// ein einzelnes `Character` und zählt als ein Umbruch.
+    /// nur außerhalb eines gequoteten Felds, sodass mehrzeilige Felder aus dem Export
+    /// zusammenbleiben (RFC 4180). Ein `"` öffnet ein gequotetes Feld nur am
+    /// Feldanfang (Datensatzbeginn oder nach `;`/Tab/`,`, führende Leerzeichen
+    /// erlaubt) – ein verirrtes `"` mitten im Text verschmilzt so keine Zeilen. Im Feld
+    /// ist `""` ein escaptes Quote. Die Quotes bleiben stehen, `splitFields` löst sie
+    /// danach auf. `\r\n` ist in Swift ein einzelnes `Character` (ein Umbruch).
     ///
-    /// Bleibt am Textende ein Quote offen (z.B. ein verirrtes `"` in eingefügtem Text),
-    /// wird der Rest ab Beginn dieses Datensatzes wie früher zeilenweise zerlegt – ein
-    /// einzelnes Anführungszeichen verschluckt so nicht den ganzen restlichen Import.
+    /// Bleibt am Textende ein Feld offen (fehlendes schließendes `"`), wird der Rest ab
+    /// Beginn dieses Datensatzes wie früher zeilenweise zerlegt – ein einzelnes
+    /// Anführungszeichen verschluckt so nicht den ganzen restlichen Import.
     private static func splitRecords(_ text: String) -> [String] {
+        let chars = Array(text)
         var records: [String] = []
         var current = ""
         var inQuotes = false
-        var recordStart = text.startIndex
-        var index = text.startIndex
-        while index < text.endIndex {
-            let c = text[index]
-            if c == "\"" {
-                inQuotes.toggle()
+        var atFieldStart = true
+        var recordStart = 0
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if inQuotes {
                 current.append(c)
-            } else if c.isNewline && !inQuotes {
+                if c == "\"" {
+                    if i + 1 < chars.count, chars[i + 1] == "\"" {
+                        current.append("\"") // escaptes Quote
+                        i += 1
+                    } else {
+                        inQuotes = false
+                    }
+                }
+            } else if c.isNewline {
                 records.append(current)
                 current = ""
-                recordStart = text.index(after: index)
+                atFieldStart = true
+                recordStart = i + 1
             } else {
                 current.append(c)
+                if c == "\"", atFieldStart {
+                    inQuotes = true
+                    atFieldStart = false
+                } else if fieldSeparators.contains(c) {
+                    atFieldStart = true
+                } else if c != " " {
+                    atFieldStart = false
+                }
             }
-            index = text.index(after: index)
+            i += 1
         }
         if inQuotes {
-            records += text[recordStart...].split(whereSeparator: \.isNewline).map(String.init)
+            records += chars[recordStart...].split(whereSeparator: \.isNewline).map { String($0) }
         } else {
             records.append(current)
         }
         return records
     }
+
+    /// Mögliche Trennzeichen (siehe `delimiter(for:)`); danach beginnt ein neues Feld.
+    private static let fieldSeparators: Set<Character> = [";", "\t", ","]
 
     /// Zerlegt eine Zeile am Trennzeichen, respektiert dabei `"…"`-gequotete Felder
     /// (Trennzeichen innerhalb der Quotes zählt nicht) und löst `""` zu `"` auf –
