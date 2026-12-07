@@ -41,4 +41,12 @@ final class GoalStatsReloadTests: XCTestCase {
 
         XCTAssertEqual(GoalStats.current().dailyTarget(on: today), 3)
     }
+
+    func testCurrentSnapshotsTodayWithoutPriorSnapshot() {
+        // Ohne Rückfall auf das aktuelle Ziel (#198) muss `current()` den heutigen
+        // Snapshot selbst schreiben – sonst stünde heute auf „kein Ziel", wenn der Screen
+        // ohne vorheriges Home-Erscheinen geöffnet wird.
+        AppGroup.defaults.set(7, forKey: GoalKeys.daily)
+        XCTAssertEqual(GoalStats.current().dailyTarget(on: .now), 7)
+    }
 }
