@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftData
 
 /// Einmalige Entfernung der früheren, hartcodierten Beispieldaten. Beim ersten Start
@@ -28,8 +29,8 @@ enum SeedData {
     static let removedFlagKey = "didRemoveLegacySeed"
 
     /// Entfernt einmalig die alten Beispieldaten („Verben"/„Essen" in Originalfarbe mit
-    /// ausschließlich den bekannten Beispielwörtern). Leere oder veränderte Gruppen bleiben
-    /// erhalten. Danach wird ein Flag gesetzt, damit später selbst angelegte gleichnamige
+    /// ausschließlich den bekannten Beispielwörtern, siehe `isLegacySeedGroup`). Leere Gruppen
+    /// und Gruppen mit eigenen Wörtern bleiben erhalten. Danach wird ein Flag gesetzt, damit später selbst angelegte gleichnamige
     /// Gruppen nie angetastet werden.
     ///
     /// - Parameters:
@@ -48,21 +49,28 @@ enum SeedData {
             return
         }
 
-        let groups = (try? context.fetch(FetchDescriptor<VocabGroup>())) ?? []
+        // Laden oder Speichern fehlgeschlagen → kein Flag, beim nächsten Start erneut versuchen.
+        let groups: [VocabGroup]
+        do {
+            groups = try context.fetch(FetchDescriptor<VocabGroup>())
+        } catch {
+            persistenceLog.error("Legacy seed cleanup fetch failed: \(error.localizedDescription, privacy: .public)")
+            return
+        }
         for group in groups where isLegacySeedGroup(group) {
             context.delete(group) // cascade löscht die zugehörigen Vokabeln
         }
-        // Flag nur nach erfolgreichem Speichern setzen – sonst beim nächsten Start erneut versuchen.
-        guard context.saveOrLog() else {
-            context.rollback()
-            return
-        }
+        // Kein Rollback bei Fehlschlag: Der Kontext ist der gemeinsame Haupt-Kontext, ein
+        // Rollback verwürfe auch fremde ungespeicherte Änderungen. Offene Löschungen gehen
+        // mit dem nächsten Speichern durch; ohne Flag läuft die Bereinigung erneut (idempotent).
+        guard context.saveOrLog() else { return }
         defaults.set(true, forKey: removedFlagKey)
     }
 
-    /// `true`, wenn die Gruppe unverändert eine der alten Beispielgruppen ist: gleicher Name,
-    /// Originalfarbe, nicht leer und nur Beispielwörter dieser Gruppe, die alle vor dem
-    /// Stichtag `legacySeedCutoff` angelegt wurden.
+    /// `true`, wenn die Gruppe eine der alten Beispielgruppen ist: gleicher Name, Originalfarbe,
+    /// nicht leer und nur Beispielwörter dieser Gruppe, die alle vor dem Stichtag
+    /// `legacySeedCutoff` angelegt wurden. Bedeutungen, Beispiele und Lernfortschritt werden
+    /// bewusst nicht geprüft – es sind Demodaten, die samt Fortschritt entfernt werden.
     static func isLegacySeedGroup(_ group: VocabGroup) -> Bool {
         guard let legacy = legacyGroups[group.name],
               group.colorHex.caseInsensitiveCompare(legacy.colorHex) == .orderedSame,
