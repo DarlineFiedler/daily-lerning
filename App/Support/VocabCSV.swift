@@ -31,7 +31,8 @@ enum VocabCSV {
     /// Zerlegt eingefügten Text in Zeilen. Leere Zeilen und Zeilen ohne Bedeutung werden
     /// übersprungen. Erkennt das Trennzeichen pro Zeile automatisch und respektiert
     /// per `"…"` gequotete Felder (inkl. `""`-Escaping), sodass ein Export wieder
-    /// eingelesen werden kann. (Feldinterne Zeilenumbrüche werden nicht unterstützt.)
+    /// eingelesen werden kann. Zeilenumbrüche innerhalb gequoteter Felder (etwa ein
+    /// mehrzeiliger Beispielsatz aus dem Export) bleiben erhalten (RFC 4180, Issue #205).
     ///
     /// Zwei Formate werden unterstützt:
     /// - **Header-gesteuert**: Ist die erste Zeile eine Kopfzeile mit den Spalten `word`
@@ -42,8 +43,8 @@ enum VocabCSV {
     /// - **Positionsbasiert** (bisheriges Single-Language-Format): ohne Kopfzeile gilt die
     ///   feste Reihenfolge Wort, Bedeutung, Beispiel (optional), TOPIK (optional).
     static func parse(_ text: String) -> [Row] {
-        let lines = text.split(whereSeparator: \.isNewline)
-            .map { String($0).trimmingCharacters(in: .whitespaces) }
+        let lines = splitRecords(text)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
         guard let first = lines.first else { return [] }
 
@@ -181,6 +182,43 @@ enum VocabCSV {
         return ","
     }
 
+    /// Zerlegt den Gesamttext in Datensätze. Ein Zeilenumbruch beendet einen Datensatz
+    /// nur außerhalb von `"…"`-Quotes, sodass gequotete mehrzeilige Felder zusammen-
+    /// bleiben (`""` schaltet den Quote-Zustand zweimal um, bleibt also neutral). Die
+    /// Quotes bleiben stehen – `splitFields` löst sie danach auf. `\r\n` ist in Swift
+    /// ein einzelnes `Character` und zählt als ein Umbruch.
+    ///
+    /// Bleibt am Textende ein Quote offen (z.B. ein verirrtes `"` in eingefügtem Text),
+    /// wird der Rest ab Beginn dieses Datensatzes wie früher zeilenweise zerlegt – ein
+    /// einzelnes Anführungszeichen verschluckt so nicht den ganzen restlichen Import.
+    private static func splitRecords(_ text: String) -> [String] {
+        var records: [String] = []
+        var current = ""
+        var inQuotes = false
+        var recordStart = text.startIndex
+        var index = text.startIndex
+        while index < text.endIndex {
+            let c = text[index]
+            if c == "\"" {
+                inQuotes.toggle()
+                current.append(c)
+            } else if c.isNewline && !inQuotes {
+                records.append(current)
+                current = ""
+                recordStart = text.index(after: index)
+            } else {
+                current.append(c)
+            }
+            index = text.index(after: index)
+        }
+        if inQuotes {
+            records += text[recordStart...].split(whereSeparator: \.isNewline).map(String.init)
+        } else {
+            records.append(current)
+        }
+        return records
+    }
+
     /// Zerlegt eine Zeile am Trennzeichen, respektiert dabei `"…"`-gequotete Felder
     /// (Trennzeichen innerhalb der Quotes zählt nicht) und löst `""` zu `"` auf –
     /// die Umkehrung von `escape`.
@@ -225,7 +263,8 @@ enum VocabCSV {
     /// dann bei Sonderzeichen in Anführungszeichen setzen.
     private static func escape(_ field: String) -> String {
         let safe = neutralizeFormula(field)
-        guard safe.contains(";") || safe.contains("\"") || safe.contains("\n") else { return safe }
+        guard safe.contains(";") || safe.contains("\"") || safe.contains("\n")
+            || safe.contains("\r") else { return safe }
         return "\"" + safe.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
