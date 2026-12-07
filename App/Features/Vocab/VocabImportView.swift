@@ -186,13 +186,14 @@ struct VocabImportView: View {
             return
         }
 
-        let groupName: String
         switch target {
-        case .existing(let g): groupName = g.name
-        case .new: groupName = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .existing(let g):
+            // Direkt in die gewählte Gruppe – Namen sind nicht eindeutig (Issue #201).
+            VocabImporter.importRows(rows, into: g, context: context)
+        case .new:
+            let groupName = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+            VocabImporter.importRows(rows, intoGroupNamed: groupName, context: context, existingGroups: groups)
         }
-
-        VocabImporter.importRows(rows, intoGroupNamed: groupName, context: context, existingGroups: groups)
         context.saveOrLog()
         AppContentRefresh.afterVocabChange(context: context)
         dismiss()

@@ -224,4 +224,44 @@ final class VocabImporterTests: XCTestCase {
         let orders = try groups().map(\.sortOrder).sorted()
         XCTAssertEqual(orders, [0, 1, 2], "Jede neue Gruppe braucht eine eindeutige sortOrder")
     }
+
+    /// Issue #201: Bei zwei gleichnamigen Gruppen muss der Import in genau die gewählte
+    /// Gruppe gehen – nicht in die erste mit passendem Namen.
+    func testImportsIntoExplicitGroupEvenWithDuplicateName() throws {
+        let first = VocabGroup(name: "Verben", sortOrder: 0)
+        let second = VocabGroup(name: "Verben", sortOrder: 1)
+        context.insert(first)
+        context.insert(second)
+        try context.save()
+
+        let result = VocabImporter.importRows(rows([("가다", "gehen"), ("오다", "kommen")]),
+                                              into: second, context: context)
+        try context.save()
+
+        XCTAssertEqual(result.added, 2)
+        XCTAssertEqual(second.vocabs.count, 2)
+        XCTAssertTrue(first.vocabs.isEmpty, "Gleichnamige andere Gruppe darf nichts abbekommen")
+    }
+
+    /// Issue #201: Der Dubletten-Abgleich läuft gegen die gewählte Gruppe – ein Wort, das
+    /// nur in der gleichnamigen anderen Gruppe steht, ist dort neu; eines in der gewählten
+    /// Gruppe ist eine Dublette.
+    func testDuplicateCheckUsesExplicitGroup() throws {
+        let first = VocabGroup(name: "Verben", sortOrder: 0)
+        let second = VocabGroup(name: "Verben", sortOrder: 1)
+        context.insert(first)
+        context.insert(second)
+        context.insert(Vocab(word: "가다", meaning: "gehen", group: first))
+        context.insert(Vocab(word: "먹다", meaning: "essen", group: second))
+        try context.save()
+
+        let result = VocabImporter.importRows(rows([("가다", "gehen"), ("먹다", "essen")]),
+                                              into: second, context: context)
+        try context.save()
+
+        XCTAssertEqual(result.added, 1, "가다 steht nur in der anderen Gruppe → neu")
+        XCTAssertEqual(result.skipped, 1, "먹다 steht schon in der gewählten Gruppe → Dublette")
+        XCTAssertEqual(first.vocabs.count, 1)
+        XCTAssertEqual(second.vocabs.count, 2)
+    }
 }
