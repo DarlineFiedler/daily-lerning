@@ -45,7 +45,7 @@ struct VocabImportView: View {
         guard !filteredRows.isEmpty else { return false }
         switch target {
         case .existing: return true
-        case .new: return !newGroupName.trimmingCharacters(in: .whitespaces).isEmpty
+        case .new: return !newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
 
@@ -187,9 +187,13 @@ struct VocabImportView: View {
         }
 
         switch target {
-        case .existing(let g):
+        case .existing(let g) where groups.contains(g):
             // Direkt in die gewählte Gruppe – Namen sind nicht eindeutig (Issue #201).
             VocabImporter.importRows(rows, into: g, context: context)
+        case .existing(let g):
+            // Gruppe wurde gelöscht, während das Sheet offen war → wie früher per Name
+            // auflösen bzw. neu anlegen, statt an ein gelöschtes Modell zu hängen.
+            VocabImporter.importRows(rows, intoGroupNamed: g.name, context: context, existingGroups: groups)
         case .new:
             let groupName = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
             VocabImporter.importRows(rows, intoGroupNamed: groupName, context: context, existingGroups: groups)
