@@ -11,7 +11,8 @@ struct GoalStatsView: View {
 
     @State private var showSettings = false
     /// Beim Öffnen einmal aus den Stores geladen (statt bei jeder Body-Auswertung neu
-    /// zu dekodieren); der Screen ist ohnehin nur eine Momentaufnahme.
+    /// zu dekodieren); der Screen ist ohnehin nur eine Momentaufnahme. Nach dem Schließen
+    /// der Ziel-Einstellungen wird sie neu geladen (#206).
     @State private var stats = GoalStats.current()
 
     var body: some View {
@@ -44,7 +45,7 @@ struct GoalStatsView: View {
             .onReceive(NotificationCenter.default.publisher(for: .widgetResultsReconciled)) { _ in
                 stats = GoalStats.current()
             }
-            .sheet(isPresented: $showSettings) {
+            .sheet(isPresented: $showSettings, onDismiss: reloadStats) {
                 NavigationStack {
                     GoalSettingsView()
                         .toolbar {
@@ -55,6 +56,11 @@ struct GoalStatsView: View {
                 }
             }
         }
+    }
+
+    /// Nach Ziel-Änderungen über das Zahnrad die Momentaufnahme neu laden (#206).
+    private func reloadStats() {
+        stats = GoalStats.current()
     }
 
     // MARK: - Kennzahlen
