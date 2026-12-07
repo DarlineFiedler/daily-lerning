@@ -168,7 +168,7 @@ final class WeeklyReviewTests: XCTestCase {
         // Ein neuer Eintrag weit später prunt den alten (> retentionDays entfernt).
         let recent = cal.date(byAdding: .day, value: WeeklyActivity.retentionDays + 1, to: old)!
         log = record(log, UUID(), on: recent)
-        XCTAssertFalse(log.days.contains { cal.isDate($0.day, inSameDayAs: old) },
+        XCTAssertFalse(log.days.contains { $0.day == CalendarDay(old, calendar: cal) },
                        "Einträge älter als retentionDays werden entfernt")
     }
 
@@ -179,7 +179,7 @@ final class WeeklyReviewTests: XCTestCase {
         let within = cal.date(byAdding: .day, value: -(WeeklyActivity.retentionDays - 1), to: base)!
         log = record(log, UUID(), on: within)
         log = record(log, UUID(), on: base) // prunt relativ zu heute
-        XCTAssertTrue(log.days.contains { cal.isDate($0.day, inSameDayAs: within) },
+        XCTAssertTrue(log.days.contains { $0.day == CalendarDay(within, calendar: cal) },
                       "Einträge innerhalb retentionDays bleiben erhalten")
         XCTAssertEqual(WeeklyActivity.retentionDays, 91)
     }
@@ -286,5 +286,113 @@ final class WeeklyReviewTests: XCTestCase {
         XCTAssertEqual(decoded.days[0].newlyLearned, 3)
         XCTAssertEqual(decoded.days[0].correctCount, 0)
         XCTAssertEqual(decoded.days[0].wrongCount, 0)
+    }
+
+    // MARK: - Zeitzonenwechsel (#199)
+
+    private func calendar(_ zone: String) -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.firstWeekday = 2
+        c.timeZone = TimeZone(identifier: zone)!
+        return c
+    }
+
+    private func at(_ c: Calendar, _ y: Int, _ m: Int, _ d: Int, _ h: Int) -> Date {
+        c.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+    }
+
+    func testTimezoneChangeWestKeepsSameDayEntry() {
+        let berlin = calendar("Europe/Berlin"), london = calendar("Europe/London")
+        let a = UUID(), b = UUID()
+        var log = WeeklyActivity()
+        log = log.recording(wordID: a, becameLearned: false, correct: true,
+                            on: at(berlin, 2026, 7, 23, 8), calendar: berlin)
+        // Nachmittags in London: derselbe Kalendertag.
+        let afternoon = at(london, 2026, 7, 23, 15)
+        XCTAssertEqual(log.dayTotals(on: afternoon, calendar: london).practiced, 1,
+                       "Der Ring darf nach dem Zonenwechsel nicht auf 0 fallen")
+        log = log.recording(wordID: a, becameLearned: false, correct: true, on: afternoon, calendar: london)
+        log = log.recording(wordID: b, becameLearned: false, correct: true, on: afternoon, calendar: london)
+        XCTAssertEqual(log.days.count, 1, "kein zweiter Eintrag für denselben Tag")
+        XCTAssertEqual(log.dayTotals(on: afternoon, calendar: london).practiced, 2)
+        XCTAssertEqual(log.currentWeekTotals(asOf: afternoon, calendar: london).practiced, 2,
+                       "Wochensumme zählt nicht doppelt")
+    }
+
+    func testTimezoneChangeEastKeepsWeekAssignment() {
+        let berlin = calendar("Europe/Berlin"), tokyo = calendar("Asia/Tokyo")
+        var log = WeeklyActivity()
+        // So 19.7. abends in Berlin = Mo 20.7. früh in Tokyo; der Eintrag bleibt beim Sonntag.
+        log = log.recording(wordID: UUID(), becameLearned: true, correct: true,
+                            on: at(berlin, 2026, 7, 19, 21), calendar: berlin)
+        let mondayTokyo = at(tokyo, 2026, 7, 20, 12)
+        XCTAssertEqual(log.currentWeekTotals(asOf: mondayTokyo, calendar: tokyo).practiced, 0)
+        let review = log.lastCompletedWeekReview(asOf: mondayTokyo, calendar: tokyo, streak: 0)
+        XCTAssertEqual(review.practicedCount, 1)
+        XCTAssertEqual(review.newlyLearnedCount, 1)
+    }
+
+    func testDailyPractisedUsesDayStartOfCurrentZone() {
+        let berlin = calendar("Europe/Berlin"), london = calendar("Europe/London")
+        var log = WeeklyActivity()
+        log = log.recording(wordID: UUID(), becameLearned: false, correct: true,
+                            on: at(berlin, 2026, 7, 22, 9), calendar: berlin)
+        let result = log.dailyPracticed(days: 7, asOf: at(london, 2026, 7, 23, 12), calendar: london)
+        let expected = london.startOfDay(for: at(london, 2026, 7, 22, 12))
+        XCTAssertEqual(result, [expected: 1], "Heatmap ordnet den Tag nicht dem Vortag zu")
+    }
+
+    // MARK: - Migration Alt-Format (#199)
+
+    private func decode(_ json: String, legacyZone: String) throws -> WeeklyActivity {
+        let decoder = JSONDecoder()
+        decoder.userInfo[WeeklyActivity.legacyCalendarKey] = calendar(legacyZone)
+        return try decoder.decode(WeeklyActivity.self, from: Data(json.utf8))
+    }
+
+    /// Alt-Format: `day` = absoluter Tagesanfang als `Date` (Sekunden seit 2001).
+    private func legacyValue(_ zone: String, _ y: Int, _ m: Int, _ d: Int) -> Double {
+        let c = calendar(zone)
+        return c.startOfDay(for: at(c, y, m, d, 12)).timeIntervalSinceReferenceDate
+    }
+
+    func testLegacyDayIsMigratedToCalendarDay() throws {
+        let berlinMidnight = legacyValue("Europe/Berlin", 2026, 7, 23)
+        let json = """
+        {"days":[{"day":\(berlinMidnight),"practicedIDs":[],"newlyLearned":1,"correctCount":2,"wrongCount":0}]}
+        """
+        // Gelesen wird nach der Reise in London – trotzdem bleibt es der 23.7.
+        let decoded = try decode(json, legacyZone: "Europe/London")
+        XCTAssertEqual(decoded.days.map(\.day), [CalendarDay(year: 2026, month: 7, day: 23)])
+
+        let reencoded = try JSONEncoder().encode(decoded)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
+        let first = try XCTUnwrap((object["days"] as? [[String: Any]])?.first)
+        XCTAssertEqual(first["day"] as? String, "2026-07-23")
+        XCTAssertEqual(try JSONDecoder().decode(WeeklyActivity.self, from: reencoded), decoded)
+    }
+
+    func testLegacyDuplicateDayEntriesAreMerged() throws {
+        let a = UUID(), b = UUID()
+        let berlin = legacyValue("Europe/Berlin", 2026, 7, 23)
+        let london = legacyValue("Europe/London", 2026, 7, 23)
+        let json = """
+        {"days":[
+          {"day":\(berlin),"practicedIDs":["\(a)"],"newlyLearned":1,"correctCount":1,"wrongCount":1},
+          {"day":\(london),"practicedIDs":["\(a)","\(b)"],"newlyLearned":1,"correctCount":2,"wrongCount":0}
+        ]}
+        """
+        let decoded = try decode(json, legacyZone: "Europe/London")
+        XCTAssertEqual(decoded.days.count, 1)
+        let entry = decoded.days[0]
+        XCTAssertEqual(entry.practicedIDs, [a, b])
+        XCTAssertEqual(entry.newlyLearned, 2)
+        XCTAssertEqual(entry.correctCount, 3)
+        XCTAssertEqual(entry.wrongCount, 1)
+    }
+
+    func testInvalidDayKeyFailsDecoding() {
+        let json = #"{"days":[{"day":"2026-02-31","practicedIDs":[],"newlyLearned":0}]}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(WeeklyActivity.self, from: Data(json.utf8)))
     }
 }
