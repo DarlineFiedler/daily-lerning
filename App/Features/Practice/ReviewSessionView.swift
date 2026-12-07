@@ -32,6 +32,9 @@ struct ReviewSessionView: View {
     @State private var availableMeaningLanguages: [String] = []
 
     /// Heute noch offene Wörter (lernen bzw. wiederholen) – gleiche Logik wie die Home-Karte.
+    /// Archivierte Gruppen filtert `DailyPlan` selbst heraus (#197). Der Distraktor-Pool bleibt
+    /// bewusst der ganze Wortschatz: Er liefert auch die Synonym-Erkennung und füllt
+    /// Multiple-Choice-Optionen, wenn nur wenige aktive Wörter existieren.
     private var dueVocabs: [Vocab] { DailyPlan.today(from: allVocabs).words }
 
     /// So viele Wörter werden diesen Durchgang tatsächlich abgefragt (Begrenzung
