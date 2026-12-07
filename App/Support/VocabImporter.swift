@@ -77,7 +77,18 @@ enum VocabImporter {
             context.insert(newGroup)
             group = newGroup
         }
+        return importRows(rows, into: group, context: context)
+    }
 
+    /// Importiert `rows` in genau diese `group` – ohne Namensauflösung. Nötig, wenn der
+    /// Nutzer im Import-Sheet eine konkrete Gruppe gewählt hat: Gruppennamen sind nicht
+    /// eindeutig, eine Suche per Name könnte eine gleichnamige andere Gruppe treffen
+    /// (Issue #201). Abgleich und Zählung wie bei `importRows(_:intoGroupNamed:…)`.
+    /// Speichert **nicht**.
+    @discardableResult
+    static func importRows(_ rows: [VocabCSV.Row],
+                           into group: VocabGroup,
+                           context: ModelContext) -> Result {
         // Bereits vorhandene Wörter der Zielgruppe nach normalisiertem Wort indizieren,
         // damit sich eine Zeile gezielt einer bestehenden Vokabel zuordnen lässt. Neu
         // angelegte Wörter werden während der Schleife nachgetragen, damit auch eine
