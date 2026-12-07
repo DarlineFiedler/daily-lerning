@@ -31,7 +31,8 @@ enum VocabCSV {
     /// Zerlegt eingefügten Text in Zeilen. Leere Zeilen und Zeilen ohne Bedeutung werden
     /// übersprungen. Erkennt das Trennzeichen pro Zeile automatisch und respektiert
     /// per `"…"` gequotete Felder (inkl. `""`-Escaping), sodass ein Export wieder
-    /// eingelesen werden kann. (Feldinterne Zeilenumbrüche werden nicht unterstützt.)
+    /// eingelesen werden kann. Zeilenumbrüche innerhalb gequoteter Felder (etwa ein
+    /// mehrzeiliger Beispielsatz aus dem Export) bleiben erhalten (RFC 4180, Issue #205).
     ///
     /// Zwei Formate werden unterstützt:
     /// - **Header-gesteuert**: Ist die erste Zeile eine Kopfzeile mit den Spalten `word`
@@ -42,8 +43,8 @@ enum VocabCSV {
     /// - **Positionsbasiert** (bisheriges Single-Language-Format): ohne Kopfzeile gilt die
     ///   feste Reihenfolge Wort, Bedeutung, Beispiel (optional), TOPIK (optional).
     static func parse(_ text: String) -> [Row] {
-        let lines = text.split(whereSeparator: \.isNewline)
-            .map { String($0).trimmingCharacters(in: .whitespaces) }
+        let lines = splitRecords(text)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
         guard let first = lines.first else { return [] }
 
@@ -181,6 +182,66 @@ enum VocabCSV {
         return ","
     }
 
+    /// Zerlegt den Gesamttext in Datensätze. Ein Zeilenumbruch beendet einen Datensatz
+    /// nur außerhalb eines gequoteten Felds, sodass mehrzeilige Felder aus dem Export
+    /// zusammenbleiben (RFC 4180). Ein `"` öffnet ein gequotetes Feld nur am
+    /// Feldanfang (Datensatzbeginn oder nach `;`/Tab/`,`, führende Leerzeichen
+    /// erlaubt) – ein verirrtes `"` mitten im Text verschmilzt so keine Zeilen. Im Feld
+    /// ist `""` ein escaptes Quote. Die Quotes bleiben stehen, `splitFields` löst sie
+    /// danach auf. `\r\n` ist in Swift ein einzelnes `Character` (ein Umbruch).
+    ///
+    /// Bleibt am Textende ein Feld offen (fehlendes schließendes `"`), wird der Rest ab
+    /// Beginn dieses Datensatzes wie früher zeilenweise zerlegt – ein einzelnes
+    /// Anführungszeichen verschluckt so nicht den ganzen restlichen Import.
+    private static func splitRecords(_ text: String) -> [String] {
+        let chars = Array(text)
+        var records: [String] = []
+        var current = ""
+        var inQuotes = false
+        var atFieldStart = true
+        var recordStart = 0
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if inQuotes {
+                current.append(c)
+                if c == "\"" {
+                    if i + 1 < chars.count, chars[i + 1] == "\"" {
+                        current.append("\"") // escaptes Quote
+                        i += 1
+                    } else {
+                        inQuotes = false
+                    }
+                }
+            } else if c.isNewline {
+                records.append(current)
+                current = ""
+                atFieldStart = true
+                recordStart = i + 1
+            } else {
+                current.append(c)
+                if c == "\"", atFieldStart {
+                    inQuotes = true
+                    atFieldStart = false
+                } else if fieldSeparators.contains(c) {
+                    atFieldStart = true
+                } else if c != " " {
+                    atFieldStart = false
+                }
+            }
+            i += 1
+        }
+        if inQuotes {
+            records += chars[recordStart...].split(whereSeparator: \.isNewline).map { String($0) }
+        } else {
+            records.append(current)
+        }
+        return records
+    }
+
+    /// Mögliche Trennzeichen (siehe `delimiter(for:)`); danach beginnt ein neues Feld.
+    private static let fieldSeparators: Set<Character> = [";", "\t", ","]
+
     /// Zerlegt eine Zeile am Trennzeichen, respektiert dabei `"…"`-gequotete Felder
     /// (Trennzeichen innerhalb der Quotes zählt nicht) und löst `""` zu `"` auf –
     /// die Umkehrung von `escape`.
@@ -225,7 +286,8 @@ enum VocabCSV {
     /// dann bei Sonderzeichen in Anführungszeichen setzen.
     private static func escape(_ field: String) -> String {
         let safe = neutralizeFormula(field)
-        guard safe.contains(";") || safe.contains("\"") || safe.contains("\n") else { return safe }
+        guard safe.contains(";") || safe.contains("\"") || safe.contains("\n")
+            || safe.contains("\r") else { return safe }
         return "\"" + safe.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
