@@ -98,6 +98,21 @@ enum ClozeText {
         return isEndingChain(String(core[prefix.upperBound...]), after: word, depth: 0)
     }
 
+    /// Bewertet eine Lückentext-Eingabe. Richtig ist, was auch im Schreib-Modus richtig
+    /// wäre (`AnswerChecker`), und zusätzlich das Wort mit grammatisch passender
+    /// Endungs-Kette (Issue #202): Da `blanked` das ganze Token inkl. Partikel ausblendet,
+    /// ist `학교에서는` für `학교` eine korrekte Antwort. Bewusst wird jede passende Endung
+    /// akzeptiert, nicht nur die aus dem Satz – abgefragt wird das Wort, nicht die Partikel.
+    static func isCorrect(typed: String, word: String) -> Bool {
+        if AnswerChecker.isCorrect(typed: typed, expected: word) { return true }
+        let typedVariants = AnswerChecker.variants(of: typed)
+        guard !typedVariants.isEmpty else { return false }
+        let wordVariants = AnswerChecker.variants(of: word).union([word])
+        return typedVariants.contains { candidate in
+            wordVariants.contains { matches(core: candidate, word: $0) }
+        }
+    }
+
     // MARK: - Intern
 
     /// Bereiche im Satz, die das (ggf. mehrteilige) Wort abdecken – ohne Überlappung.
