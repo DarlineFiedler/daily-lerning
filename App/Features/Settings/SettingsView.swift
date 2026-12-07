@@ -18,6 +18,7 @@ struct SettingsView: View {
     // geteilte Singleton ist dieselbe Instanz, die RootView injiziert.
     private let localization = LocalizationManager.shared
     @Environment(\.modelContext) private var context
+    @Environment(ActiveSessionStore.self) private var sessionStore
 
     // Reaktive, aber schlanke Fetches statt die ganze Vocab-Tabelle zu materialisieren:
     // `widgetVocabs` ist per Prädikat auf den (kleinen) Widget-Pool begrenzt; `vocabProbe`
@@ -145,7 +146,7 @@ struct SettingsView: View {
                             isPresented: $showResetConfirm,
                             titleVisibility: .visible) {
             Button(L("settings.reset.action"), role: .destructive) {
-                AppReset.factoryReset(context: context)
+                AppReset.factoryReset(context: context, sessionStore: sessionStore)
             }
             Button(L("common.cancel"), role: .cancel) {}
         } message: {
@@ -535,5 +536,6 @@ private struct ShareFile: Identifiable {
 #Preview {
     NavigationStack { SettingsView() }
         .environment(LocalizationManager.shared)
+        .environment(ActiveSessionStore())
         .modelContainer(PersistenceController.preview)
 }
