@@ -18,6 +18,7 @@ struct SettingsView: View {
     // geteilte Singleton ist dieselbe Instanz, die RootView injiziert.
     private let localization = LocalizationManager.shared
     @Environment(\.modelContext) private var context
+    @Environment(ActiveSessionStore.self) private var sessionStore
 
     // Reaktive, aber schlanke Fetches statt die ganze Vocab-Tabelle zu materialisieren:
     // `widgetVocabs` ist per Prädikat auf den (kleinen) Widget-Pool begrenzt; `vocabProbe`
@@ -145,7 +146,7 @@ struct SettingsView: View {
                             isPresented: $showResetConfirm,
                             titleVisibility: .visible) {
             Button(L("settings.reset.action"), role: .destructive) {
-                AppReset.factoryReset(context: context)
+                AppReset.factoryReset(context: context, sessionStore: sessionStore)
             }
             Button(L("common.cancel"), role: .cancel) {}
         } message: {
@@ -484,7 +485,15 @@ struct SettingsView: View {
         let backup = pending.backup
         // Tatsächlich gelöschte Anzahl melden (kann von der Vorschau im Dialog abweichen,
         // falls sich der Store zwischenzeitlich geändert hat).
-        let removed = backup.apply(into: context, deleteMissing: replace)
+        let removed: (vocabs: Int, groups: Int)
+        do {
+            removed = try backup.apply(into: context, deleteMissing: replace)
+        } catch {
+            // `apply` bricht vor jeder Änderung ab bzw. rollt die Wiederherstellung zurück
+            // und protokolliert den Fehler – am Store hat sich nichts geändert (Issue #195).
+            DispatchQueue.main.async { restoreMessage = L("settings.backup.restoreFailed") }
+            return
+        }
         AppContentRefresh.afterVocabChange(context: context)
         let message = replace
             ? L("settings.backup.replaced", backup.vocabs.count, backup.groups.count,
@@ -527,5 +536,6 @@ private struct ShareFile: Identifiable {
 #Preview {
     NavigationStack { SettingsView() }
         .environment(LocalizationManager.shared)
+        .environment(ActiveSessionStore())
         .modelContainer(PersistenceController.preview)
 }

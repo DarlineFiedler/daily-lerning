@@ -21,6 +21,13 @@ enum WidgetSnapshotWriter {
 
     private static var lastWritten: WrittenContent?
 
+    /// Vergisst den zuletzt geschriebenen Inhalt, sodass der nächste `refresh` garantiert
+    /// schreibt (z. B. nach „Alles zurücksetzen", siehe [[AppReset]]).
+    @MainActor
+    static func resetCache() {
+        lastWritten = nil
+    }
+
     /// Schreibt den Snapshot aus einem bereits geladenen, aktiven Wortbestand und lädt –
     /// nur bei tatsächlicher Änderung – gezielt das Vokabel-Widget neu. Der Aufrufer
     /// (siehe [[AppContentRefresh]]) fetcht die Wörter einmal und teilt sie mit dem Badge.

@@ -55,7 +55,7 @@ final class VocabBackupTests: XCTestCase {
         // Frischer, leerer Store.
         let freshContainer = PersistenceController.makeContainer(inMemory: true)
         let freshContext = freshContainer.mainContext
-        backup.apply(into: freshContext)
+        try backup.apply(into: freshContext)
 
         let groups = try freshContext.fetch(FetchDescriptor<VocabGroup>())
         let vocabs = try freshContext.fetch(FetchDescriptor<Vocab>())
@@ -101,7 +101,7 @@ final class VocabBackupTests: XCTestCase {
         let backup = VocabBackup(from: [active, archived], vocabs: [])
         let freshContainer = PersistenceController.makeContainer(inMemory: true)
         let freshContext = freshContainer.mainContext
-        backup.apply(into: freshContext)
+        try backup.apply(into: freshContext)
 
         let restored = try freshContext.fetch(FetchDescriptor<VocabGroup>())
         XCTAssertEqual(restored.first { $0.name == "Aktiv" }?.isArchived, false)
@@ -115,8 +115,8 @@ final class VocabBackupTests: XCTestCase {
 
         let freshContainer = PersistenceController.makeContainer(inMemory: true)
         let freshContext = freshContainer.mainContext
-        backup.apply(into: freshContext)
-        backup.apply(into: freshContext) // erneut
+        try backup.apply(into: freshContext)
+        try backup.apply(into: freshContext) // erneut
 
         XCTAssertEqual(try freshContext.fetchCount(FetchDescriptor<VocabGroup>()), 1)
         XCTAssertEqual(try freshContext.fetchCount(FetchDescriptor<Vocab>()), 1)
@@ -137,7 +137,7 @@ final class VocabBackupTests: XCTestCase {
             timesPracticed: 0, lastPracticedAt: nil, nextReviewAt: nil,
             lastCountedAt: nil, createdAt: .now, groupID: group.id))
 
-        backup.apply(into: context)
+        try backup.apply(into: context)
 
         XCTAssertEqual(try groupCount(), 1)
         XCTAssertEqual(try vocabCount(), 2) // kein Duplikat der vorhandenen Vokabel
@@ -165,7 +165,7 @@ final class VocabBackupTests: XCTestCase {
             timesPracticed: 0, lastPracticedAt: nil, nextReviewAt: nil,
             lastCountedAt: nil, createdAt: .now, groupID: group.id))
 
-        backup.apply(into: context, overwriteExisting: false)
+        try backup.apply(into: context, overwriteExisting: false)
 
         XCTAssertEqual(try vocabCount(), 2) // fehlende ergänzt
         let kept = try XCTUnwrap(
@@ -188,7 +188,7 @@ final class VocabBackupTests: XCTestCase {
         context.insert(Vocab(word: "자다", meaning: "schlafen"))
         try context.save()
 
-        backup.apply(into: context, deleteMissing: true)
+        try backup.apply(into: context, deleteMissing: true)
 
         XCTAssertEqual(try context.fetch(FetchDescriptor<VocabGroup>()).map(\.id), [group.id])
         XCTAssertEqual(try context.fetch(FetchDescriptor<Vocab>()).map(\.id), [vocab.id])
@@ -205,7 +205,7 @@ final class VocabBackupTests: XCTestCase {
         vocab.group = localGroup
         try context.save()
 
-        backup.apply(into: context, deleteMissing: true)
+        try backup.apply(into: context, deleteMissing: true)
 
         let kept = try XCTUnwrap(try context.fetch(FetchDescriptor<Vocab>()).first)
         XCTAssertEqual(kept.id, vocab.id)
@@ -222,7 +222,7 @@ final class VocabBackupTests: XCTestCase {
         context.insert(Vocab(word: "자다", meaning: "schlafen"))
         try context.save()
 
-        backup.apply(into: context)
+        try backup.apply(into: context)
 
         XCTAssertEqual(try groupCount(), 2)
         XCTAssertEqual(try vocabCount(), 2)
@@ -236,7 +236,7 @@ final class VocabBackupTests: XCTestCase {
         let backup = VocabBackup(from: [], vocabs: [vocab]) // groupID zeigt auf die lokale Gruppe
 
         XCTAssertEqual(backup.removalCounts(in: context).vocabs, 0)
-        let removed = backup.apply(into: context, deleteMissing: true)
+        let removed = try backup.apply(into: context, deleteMissing: true)
 
         XCTAssertEqual(removed.vocabs, 0)
         XCTAssertEqual(removed.groups, 1)
@@ -252,7 +252,7 @@ final class VocabBackupTests: XCTestCase {
         let (_, vocab) = try makeSampleData()
         let backup = VocabBackup(from: [], vocabs: [vocab])
 
-        backup.apply(into: context, overwriteExisting: false, deleteMissing: true)
+        try backup.apply(into: context, overwriteExisting: false, deleteMissing: true)
 
         XCTAssertEqual(try context.fetch(FetchDescriptor<Vocab>()).map(\.id), [vocab.id])
         XCTAssertEqual(try groupCount(), 0)
@@ -276,7 +276,7 @@ final class VocabBackupTests: XCTestCase {
         try context.save()
 
         let preview = backup.removalCounts(in: context)
-        let removed = backup.apply(into: context, deleteMissing: true)
+        let removed = try backup.apply(into: context, deleteMissing: true)
 
         XCTAssertEqual(preview.vocabs, 3)
         XCTAssertEqual(removed.vocabs, 3)
@@ -396,7 +396,7 @@ final class VocabBackupTests: XCTestCase {
         // Container festhalten – sonst wird der frische Store sofort wieder freigegeben.
         let freshContainer = PersistenceController.makeContainer(inMemory: true)
         let freshContext = freshContainer.mainContext
-        backup.apply(into: freshContext)
+        try backup.apply(into: freshContext)
 
         let restored = try XCTUnwrap(try freshContext.fetch(FetchDescriptor<Vocab>()).first)
         XCTAssertEqual(restored.meaningsByLanguage, ["en": "dog", "fr": "chien"])
@@ -432,7 +432,7 @@ final class VocabBackupTests: XCTestCase {
 
         let freshContainer = PersistenceController.makeContainer(inMemory: true)
         let freshContext = freshContainer.mainContext
-        backup.apply(into: freshContext)
+        try backup.apply(into: freshContext)
         let restored = try XCTUnwrap(try freshContext.fetch(FetchDescriptor<Vocab>()).first)
         XCTAssertEqual(restored.meaningsByLanguage, [:]) // nil → [:] beim Anwenden
     }
@@ -476,7 +476,7 @@ final class VocabBackupTests: XCTestCase {
 
         let freshContainer = PersistenceController.makeContainer(inMemory: true)
         let freshContext = freshContainer.mainContext
-        backup.apply(into: freshContext)
+        try backup.apply(into: freshContext)
         let group = try XCTUnwrap(try freshContext.fetch(FetchDescriptor<VocabGroup>()).first)
         XCTAssertFalse(group.isArchived)
         let vocab = try XCTUnwrap(try freshContext.fetch(FetchDescriptor<Vocab>()).first)
