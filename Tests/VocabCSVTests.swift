@@ -257,4 +257,64 @@ final class VocabCSVTests: XCTestCase {
         XCTAssertEqual(row.meaning, "Hund") // keine Spaltenverschiebung
         XCTAssertEqual(row.meaningsByLanguage["e;n"], "dog")
     }
+
+    // MARK: - Mehrzeilige Felder (Issue #205)
+
+    func testExportThenParseKeepsMultilineExample() throws {
+        // Export → Import darf einen mehrzeiligen Beispielsatz weder kürzen noch eine
+        // Müll-Vokabel aus der zweiten Zeile erzeugen; TOPIK bleibt erhalten.
+        let vocabs = [
+            Vocab(word: "가다", meaning: "gehen", example: "Satz1\nSatz2", topik: .two),
+            Vocab(word: "먹다", meaning: "essen")
+        ]
+        let parsed = VocabCSV.parse(VocabCSV.export(vocabs))
+        XCTAssertEqual(parsed.count, 2)
+        let first = try XCTUnwrap(parsed.first)
+        XCTAssertEqual(first.example, "Satz1\nSatz2")
+        XCTAssertEqual(first.topik, .two)
+        XCTAssertEqual(parsed.last?.word, "먹다")
+    }
+
+    func testPositionalFormatKeepsQuotedLineBreak() {
+        let rows = VocabCSV.parse("가다;gehen;\"Zeile1\nZeile2\"\n먹다;essen")
+        XCTAssertEqual(rows, [
+            VocabCSV.Row(word: "가다", meaning: "gehen", example: "Zeile1\nZeile2"),
+            VocabCSV.Row(word: "먹다", meaning: "essen", example: nil)
+        ])
+    }
+
+    func testParsesCRLFLineEndingsAndQuotedCRLF() {
+        let rows = VocabCSV.parse("가다;gehen;\"Zeile1\r\nZeile2\"\r\n먹다;essen\r\n")
+        XCTAssertEqual(rows, [
+            VocabCSV.Row(word: "가다", meaning: "gehen", example: "Zeile1\r\nZeile2"),
+            VocabCSV.Row(word: "먹다", meaning: "essen", example: nil)
+        ])
+    }
+
+    func testExportQuotesCarriageReturn() {
+        let csv = VocabCSV.export([Vocab(word: "가다", meaning: "gehen", example: "a\rb")])
+        XCTAssertTrue(csv.contains("\"a\rb\""), "Feld mit CR muss gequotet sein")
+        XCTAssertEqual(VocabCSV.parse(csv).first?.example, "a\rb")
+    }
+
+    func testUnbalancedQuoteDoesNotSwallowFollowingLines() {
+        // Ein verirrtes, nie geschlossenes Quote darf den Rest des Imports nicht
+        // verschlucken – die folgenden Zeilen werden wie bisher zeilenweise gelesen.
+        let rows = VocabCSV.parse("물;Wasser\n안녕;\"hallo\n먹다;essen")
+        XCTAssertEqual(rows.map(\.word), ["물", "안녕", "먹다"])
+        XCTAssertEqual(rows.last?.meaning, "essen")
+    }
+
+    func testStrayMidFieldQuotesDoNotMergeLines() {
+        // Quotes mitten im Feld öffnen kein gequotetes Feld – zwei verirrte `"` auf
+        // verschiedenen Zeilen dürfen die Zeilen dazwischen nicht verschmelzen.
+        let rows = VocabCSV.parse("물;Wasser \"kalt\n안녕;hallo\n먹다;essen\"\n가다;gehen")
+        XCTAssertEqual(rows.map(\.word), ["물", "안녕", "먹다", "가다"])
+    }
+
+    func testQuotedFieldAfterLeadingSpaceKeepsLineBreak() {
+        let rows = VocabCSV.parse("가다; gehen; \"Zeile1\nZeile2\"\n먹다;essen")
+        XCTAssertEqual(rows.first?.example, "Zeile1\nZeile2")
+        XCTAssertEqual(rows.count, 2)
+    }
 }
