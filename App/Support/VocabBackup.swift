@@ -398,11 +398,13 @@ extension VocabBackup.VocabDTO {
         vocab.includeInWidget = includeInWidget
         vocab.timesPracticed = timesPracticed
         vocab.totalWrongCount = totalWrongCount ?? 0
-        vocab.lastAnswerWasWrong = lastAnswerWasWrong ?? false
-        // Alte Sicherung ohne Flag: ein aktuell „gelerntes" Wort hat den Status
-        // sicher schon einmal erreicht – sonst zählte es nach einem Lapse doppelt.
+        // Alte Sicherung ohne Lernflags (vor #194): den lokalen Wert behalten statt ihn
+        // zu überschreiben – ein frisch eingefügtes Wort hat hier noch `false`. Ein aktuell
+        // „gelerntes" Wort hat den Status zudem sicher schon einmal erreicht, sonst zählte
+        // es nach einem Lapse doppelt als „neu gelernt".
+        vocab.lastAnswerWasWrong = lastAnswerWasWrong ?? vocab.lastAnswerWasWrong
         vocab.everReachedLearned = everReachedLearned
-            ?? (statusRaw == LearningStatus.learned.rawValue)
+            ?? (vocab.everReachedLearned || statusRaw == LearningStatus.learned.rawValue)
         vocab.lastPracticedAt = lastPracticedAt
         vocab.nextReviewAt = nextReviewAt
         vocab.lastCountedAt = lastCountedAt
