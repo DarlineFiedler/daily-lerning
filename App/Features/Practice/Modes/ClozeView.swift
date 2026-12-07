@@ -2,8 +2,9 @@ import SwiftUI
 
 /// Modus 5: Lückentext. Der gespeicherte Beispielsatz wird mit dem gesuchten Wort als
 /// Lücke gezeigt; das fehlende Wort wird eingetippt und (tolerant, wie beim Schreiben)
-/// mit `Vocab.word` verglichen – das ganze Token inkl. Partikel (`학교에서는`) zählt auch
-/// als richtig, siehe `ClozeText.isCorrect(typed:word:)`. Nur Wörter mit Beispielsatz landen in diesem Modus.
+/// mit `Vocab.word` verglichen – das ganze Token aus dem Satz inkl. Partikel
+/// (`학교에서는`) zählt auch als richtig, siehe `ClozeText.isCorrect(typed:word:example:)`.
+/// Nur Wörter mit Beispielsatz landen in diesem Modus.
 /// Eingabe, Prüfen/Aufgeben und Aktions-Buttons liefert `TypedAnswerScaffold`.
 struct ClozeView: View {
     let item: PracticeItem
@@ -14,8 +15,10 @@ struct ClozeView: View {
     /// Das gesuchte Wort ist immer die Lernsprache (Hangul).
     private var answer: String { item.vocab.word }
 
+    private var example: String { ClozeText.usableExample(for: item.vocab) ?? "" }
+
     private var sentence: String {
-        ClozeText.blanked(example: ClozeText.usableExample(for: item.vocab) ?? "", word: answer)
+        ClozeText.blanked(example: example, word: answer)
     }
 
     private var bannerTint: Color {
@@ -28,7 +31,7 @@ struct ClozeView: View {
             underline: Theme.vermillion,
             bannerTint: bannerTint,
             evaluate: { typed in
-                wasCorrect = ClozeText.isCorrect(typed: typed, word: answer)
+                wasCorrect = ClozeText.isCorrect(typed: typed, word: answer, example: example)
                 return wasCorrect
             },
             onGiveUp: { wasCorrect = false },

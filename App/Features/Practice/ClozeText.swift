@@ -99,17 +99,21 @@ enum ClozeText {
     }
 
     /// Bewertet eine Lückentext-Eingabe. Richtig ist, was auch im Schreib-Modus richtig
-    /// wäre (`AnswerChecker`), und zusätzlich das Wort mit grammatisch passender
-    /// Endungs-Kette (Issue #202): Da `blanked` das ganze Token inkl. Partikel ausblendet,
-    /// ist `학교에서는` für `학교` eine korrekte Antwort. Bewusst wird jede passende Endung
-    /// akzeptiert, nicht nur die aus dem Satz – abgefragt wird das Wort, nicht die Partikel.
-    static func isCorrect(typed: String, word: String) -> Bool {
+    /// wäre (`AnswerChecker` gegen das Grundwort), und zusätzlich genau das Token, das im
+    /// Satz ausgeblendet ist (Issue #202): Da `blanked` das ganze Token inkl. Partikel
+    /// ersetzt, ist bei `학교에서는 공부해요` die Eingabe `학교에서는` korrekt.
+    ///
+    /// Bewusst nur die Endung **aus dem Satz**, keine beliebige grammatisch passende –
+    /// sonst gälte ein anderes Wort, das zufällig mit dem gesuchten beginnt und auf eine
+    /// Partikel-Silbe endet, als richtig (`수도` für `수`, `도로` für `도`). Leerraum
+    /// innerhalb der Eingabe und Satzzeichen an den Rändern werden ignoriert.
+    static func isCorrect(typed: String, word: String, example: String) -> Bool {
         if AnswerChecker.isCorrect(typed: typed, expected: word) { return true }
-        let typedVariants = AnswerChecker.variants(of: typed)
-        guard !typedVariants.isEmpty else { return false }
-        let wordVariants = AnswerChecker.variants(of: word).union([word])
-        return typedVariants.contains { candidate in
-            wordVariants.contains { matches(core: candidate, word: $0) }
+        let answer = compacted(typed)
+        guard !answer.isEmpty else { return false }
+        let sentence = normalized(example)
+        return matchRanges(in: sentence, word: word).contains { range in
+            compacted(String(sentence[range])).compare(answer, options: .caseInsensitive) == .orderedSame
         }
     }
 
@@ -217,6 +221,14 @@ enum ClozeText {
         case 8: return .rieul
         default: return .consonant
         }
+    }
+
+    /// Für den Antwortvergleich: normalisiert, ohne Satzzeichen an den Rändern und ohne
+    /// jeglichen Leerraum (`학교 에서` == `학교에서`, `여러가지를` == `여러 가지를`).
+    private static func compacted(_ text: String) -> String {
+        normalized(text)
+            .trimmingCharacters(in: separators.union(.whitespacesAndNewlines))
+            .filter { !$0.isWhitespace }
     }
 
     /// Zerlegtes (NFD) Hangul – etwa aus eingefügtem/importiertem Text – zu Silben
