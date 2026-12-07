@@ -40,6 +40,8 @@ final class VocabBackupTests: XCTestCase {
         vocab.timesPracticed = 5
         vocab.totalWrongCount = 4
         vocab.lastCountedAt = .now
+        vocab.lastAnswerWasWrong = true
+        vocab.everReachedLearned = true // trotz `.almostLearned` → nur aus der Datei ableitbar
         context.insert(vocab)
         try context.save()
         return (group, vocab)
@@ -79,6 +81,9 @@ final class VocabBackupTests: XCTestCase {
         XCTAssertEqual(v.successCounter, vocab.successCounter)
         XCTAssertEqual(v.timesPracticed, 5)
         XCTAssertEqual(v.totalWrongCount, 4)
+        XCTAssertTrue(v.lastAnswerWasWrong) // Issue #194
+        XCTAssertTrue(v.everReachedLearned) // Issue #194
+        XCTAssertTrue(v.isProblemWord) // Problemwort übersteht den Restore
         // Datum via ISO8601 (ms-genau) → mit kleiner Toleranz vergleichen.
         let expectedDue = try XCTUnwrap(vocab.nextReviewAt).timeIntervalSinceReferenceDate
         let actualDue = try XCTUnwrap(v.nextReviewAt).timeIntervalSinceReferenceDate
@@ -483,5 +488,53 @@ final class VocabBackupTests: XCTestCase {
         XCTAssertEqual(vocab.totalWrongCount, 0)
         XCTAssertEqual(vocab.timesPracticed, 3)
         XCTAssertEqual(vocab.group?.id, groupID)
+    }
+
+    /// Issue #194: Beim Merge-Überschreiben übernimmt ein vorhandenes Wort die Lernflags
+    /// aus der Sicherung, statt lokale (abweichende) Werte stehen zu lassen.
+    func testApplyOverwritesLearningFlags() throws {
+        let (group, vocab) = try makeSampleData()
+        let backup = VocabBackup(from: [group], vocabs: [vocab])
+        vocab.lastAnswerWasWrong = false
+        vocab.everReachedLearned = false
+        try context.save()
+
+        try backup.apply(into: context)
+
+        XCTAssertTrue(vocab.lastAnswerWasWrong)
+        XCTAssertTrue(vocab.everReachedLearned)
+    }
+
+    /// Issue #194: Ältere Sicherungen ohne die Lernflags decodieren (`nil`) und
+    /// stellen sinnvolle Defaults her – `everReachedLearned` folgt dem Status.
+    func testDecodesOldBackupWithoutLearningFlags() throws {
+        let learnedID = UUID()
+        let newID = UUID()
+        let learnedRaw = LearningStatus.learned.rawValue
+        func entry(_ id: UUID, status: Int) -> String {
+            """
+            {"id": "\(id.uuidString)", "word": "개", "meaning": "Hund",
+             "statusRaw": \(status), "successCounter": 0, "includeInWidget": false,
+             "timesPracticed": 0, "createdAt": "2024-01-01T00:00:00.000Z"}
+            """
+        }
+        let json = """
+        {"schemaVersion": 1, "groups": [],
+         "vocabs": [\(entry(learnedID, status: learnedRaw)), \(entry(newID, status: 0))]}
+        """
+        let backup = try VocabBackup.decode(Data(json.utf8))
+        XCTAssertNil(backup.vocabs.first?.lastAnswerWasWrong)
+        XCTAssertNil(backup.vocabs.first?.everReachedLearned)
+
+        let freshContainer = PersistenceController.makeContainer(inMemory: true)
+        let freshContext = freshContainer.mainContext
+        try backup.apply(into: freshContext)
+        let vocabs = try freshContext.fetch(FetchDescriptor<Vocab>())
+        let learned = try XCTUnwrap(vocabs.first { $0.id == learnedID })
+        let fresh = try XCTUnwrap(vocabs.first { $0.id == newID })
+        XCTAssertFalse(learned.lastAnswerWasWrong)
+        XCTAssertTrue(learned.everReachedLearned)
+        XCTAssertFalse(fresh.lastAnswerWasWrong)
+        XCTAssertFalse(fresh.everReachedLearned)
     }
 }

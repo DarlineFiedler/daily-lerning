@@ -87,6 +87,14 @@ struct VocabBackup: Codable {
         /// Inline-Default würde beim Decode `keyNotFound` werfen (Issue #189). `apply` macht
         /// aus `nil` eine 0.
         var totalWrongCount: Int?
+        /// War die letzte Antwort falsch? (siehe [[Vocab]], Basis für `isProblemWord`).
+        /// Bewusst optional: ältere Sicherungen (vor #194) haben diesen Schlüssel nicht;
+        /// `apply` macht aus `nil` ein `false`.
+        var lastAnswerWasWrong: Bool?
+        /// Hat das Wort schon einmal „gelernt" erreicht? (siehe [[Vocab]], verhindert
+        /// doppelt gezählte Erstaufstiege). Bewusst optional (Issue #194); fehlt der
+        /// Schlüssel, leitet `apply` den Wert aus dem aktuellen Status ab.
+        var everReachedLearned: Bool?
         var lastPracticedAt: Date?
         var nextReviewAt: Date?
         var lastCountedAt: Date?
@@ -112,6 +120,8 @@ extension VocabBackup {
                      statusRaw: $0.statusRaw, successCounter: $0.successCounter,
                      includeInWidget: $0.includeInWidget, timesPracticed: $0.timesPracticed,
                      totalWrongCount: $0.totalWrongCount,
+                     lastAnswerWasWrong: $0.lastAnswerWasWrong,
+                     everReachedLearned: $0.everReachedLearned,
                      lastPracticedAt: $0.lastPracticedAt, nextReviewAt: $0.nextReviewAt,
                      lastCountedAt: $0.lastCountedAt,
                      createdAt: $0.createdAt, groupID: $0.group?.id)
@@ -298,21 +308,7 @@ extension VocabBackup {
                 vocabByID[dto.id] = new
                 return new
             }()
-            vocab.word = dto.word
-            vocab.meaning = dto.meaning
-            vocab.meaningsByLanguage = dto.meaningsByLanguage ?? [:]
-            vocab.example = dto.example
-            vocab.emoji = dto.emoji
-            vocab.topikRaw = dto.topikRaw
-            vocab.statusRaw = dto.statusRaw
-            vocab.successCounter = dto.successCounter
-            vocab.includeInWidget = dto.includeInWidget
-            vocab.timesPracticed = dto.timesPracticed
-            vocab.totalWrongCount = dto.totalWrongCount ?? 0
-            vocab.lastPracticedAt = dto.lastPracticedAt
-            vocab.nextReviewAt = dto.nextReviewAt
-            vocab.lastCountedAt = dto.lastCountedAt
-            vocab.createdAt = dto.createdAt
+            dto.copyFields(to: vocab)
             // Beim Ersetzen nur gegen Sicherungs-Gruppen auflösen: eine lokale, nicht
             // gesicherte Gruppe wird gleich gelöscht und risse das Wort per Cascade mit.
             vocab.group = dto.groupID.flatMap {
@@ -384,5 +380,32 @@ extension VocabBackup {
         let keptVocabs = Set(localVocabs.map(\.id)).intersection(backupVocabs).count
         let keptGroups = Set(localGroups.map(\.id)).intersection(backupGroups).count
         return (localVocabs.count - keptVocabs, localGroups.count - keptGroups)
+    }
+}
+
+extension VocabBackup.VocabDTO {
+    /// Überträgt alle Skalarfelder (ohne `id`/`group`) auf ein Modell. Fehlende,
+    /// optionale Felder älterer Sicherungen werden auf sinnvolle Defaults abgebildet.
+    func copyFields(to vocab: Vocab) {
+        vocab.word = word
+        vocab.meaning = meaning
+        vocab.meaningsByLanguage = meaningsByLanguage ?? [:]
+        vocab.example = example
+        vocab.emoji = emoji
+        vocab.topikRaw = topikRaw
+        vocab.statusRaw = statusRaw
+        vocab.successCounter = successCounter
+        vocab.includeInWidget = includeInWidget
+        vocab.timesPracticed = timesPracticed
+        vocab.totalWrongCount = totalWrongCount ?? 0
+        vocab.lastAnswerWasWrong = lastAnswerWasWrong ?? false
+        // Alte Sicherung ohne Flag: ein aktuell „gelerntes" Wort hat den Status
+        // sicher schon einmal erreicht – sonst zählte es nach einem Lapse doppelt.
+        vocab.everReachedLearned = everReachedLearned
+            ?? (statusRaw == LearningStatus.learned.rawValue)
+        vocab.lastPracticedAt = lastPracticedAt
+        vocab.nextReviewAt = nextReviewAt
+        vocab.lastCountedAt = lastCountedAt
+        vocab.createdAt = createdAt
     }
 }
