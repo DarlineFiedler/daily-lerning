@@ -40,6 +40,8 @@ final class VocabBackupTests: XCTestCase {
         vocab.timesPracticed = 5
         vocab.totalWrongCount = 4
         vocab.lastCountedAt = .now
+        vocab.lastAnswerWasWrong = true
+        vocab.everReachedLearned = true // trotz `.almostLearned` → nur aus der Datei ableitbar
         context.insert(vocab)
         try context.save()
         return (group, vocab)
@@ -79,6 +81,9 @@ final class VocabBackupTests: XCTestCase {
         XCTAssertEqual(v.successCounter, vocab.successCounter)
         XCTAssertEqual(v.timesPracticed, 5)
         XCTAssertEqual(v.totalWrongCount, 4)
+        XCTAssertTrue(v.lastAnswerWasWrong) // Issue #194
+        XCTAssertTrue(v.everReachedLearned) // Issue #194
+        XCTAssertTrue(v.isProblemWord) // Problemwort übersteht den Restore
         // Datum via ISO8601 (ms-genau) → mit kleiner Toleranz vergleichen.
         let expectedDue = try XCTUnwrap(vocab.nextReviewAt).timeIntervalSinceReferenceDate
         let actualDue = try XCTUnwrap(v.nextReviewAt).timeIntervalSinceReferenceDate
