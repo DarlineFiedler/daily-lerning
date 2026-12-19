@@ -281,8 +281,8 @@ final class GoalStatsTests: XCTestCase {
         // Letzte Woche (13.–19.): 5 geübt → erreicht.
         a = practiced(a, count: 5, on: day(2026, 7, 14))
         var h = GoalHistory()
-        h = snap(h, daily: 0, weekly: 5, on: day(2026, 7, 20))
         h = snap(h, daily: 0, weekly: 5, on: day(2026, 7, 14))
+        h = snap(h, daily: 0, weekly: 5, on: day(2026, 7, 20))
         let s = stats(activity: a, history: h)
         XCTAssertEqual(s.weeklyGoalsReachedCount(weeks: 4, asOf: today), 2)
     }

@@ -10,21 +10,19 @@ struct GoalStatsView: View {
     var today: Date = .now
 
     @State private var showSettings = false
-    /// Beim Öffnen einmal aus den Stores geladen (statt bei jeder Body-Auswertung neu
-    /// zu dekodieren); der Screen ist ohnehin nur eine Momentaufnahme. Nach dem Schließen
-    /// der Ziel-Einstellungen wird sie neu geladen (#206).
-    /// Erst in `onAppear` geladen – nachdem der heutige Snapshot geschrieben ist –, damit
-    /// der erste Frame heute nicht kurz als „kein Ziel" zeigt.
-    @State private var stats: GoalStats?
+    /// Momentaufnahme, beim Öffnen einmal rein lesend aus den Stores geladen (statt bei
+    /// jeder Body-Auswertung neu zu dekodieren). `onAppear` schreibt den heutigen
+    /// Ziel-Snapshot und lädt neu – meist hat Home ihn schon geschrieben, dann ändert sich
+    /// nichts sichtbar (#198). Nach dem Schließen der Ziel-Einstellungen wird ebenfalls
+    /// neu geladen (#206).
+    @State private var stats = GoalStats.current()
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                    if let stats {
-                        metricsSection(stats)
-                        calendarSection(stats)
-                    }
+                    metricsSection(stats)
+                    calendarSection(stats)
                     heatmapSection
                 }
                 .padding(Theme.Spacing.m)
@@ -48,7 +46,9 @@ struct GoalStatsView: View {
             // aktuelle Ziel (#198) stünde heute sonst auf „kein Ziel", falls der Screen ohne
             // vorheriges Home-Erscheinen geöffnet wird. `GoalStats.current()` bleibt lesend.
             .onAppear {
-                GoalHistoryStore.snapshotToday(on: today)
+                // Echtes Datum statt des injizierbaren `today` – Previews/Debug-Hooks
+                // sollen keine Snapshots in die echte Historie schreiben oder sie prunen.
+                GoalHistoryStore.snapshotToday()
                 reloadStats()
             }
             // Widget-Antworten beim Vordergrund-Wechsel verbucht (#169) → Momentaufnahme

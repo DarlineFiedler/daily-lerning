@@ -44,8 +44,8 @@ final class GoalStatsReloadTests: XCTestCase {
     }
 
     func testCurrentDoesNotWriteSnapshot() {
-        // `current()` ist rein lesend (wird aus dem `@State`-Startwert aufgerufen); den
-        // heutigen Snapshot schreibt `GoalStatsView.onAppear` über `snapshotToday`.
+        // `current()` ist rein lesend; den heutigen Snapshot schreibt
+        // `GoalStatsView.onAppear` über `snapshotToday`.
         let today = Date.now
         AppGroup.defaults.set(7, forKey: GoalKeys.daily)
         XCTAssertEqual(GoalStats.current().dailyTarget(on: today), 0)
