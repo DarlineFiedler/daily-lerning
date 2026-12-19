@@ -371,7 +371,7 @@ enum WeeklyReviewStore {
 
     private static func load() -> WeeklyActivity {
         // Bei korruptem Blob/Eintrag den Rohwert sichern, statt ihn beim nächsten save() zu
-        // verlieren; migrierte Alt-Einträge werden sofort zurückgeschrieben.
+        // verlieren. Laden schreibt nie (mehrere Schreiber, #175).
         d.loadDayLog(WeeklyActivity.self, forKey: WeeklyReviewKeys.log) ?? WeeklyActivity()
     }
 

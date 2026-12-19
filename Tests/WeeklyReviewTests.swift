@@ -394,7 +394,7 @@ final class WeeklyReviewTests: XCTestCase {
     func testInvalidEntryIsSkippedOthersSurvive() throws {
         let json = """
         {"days":[
-          {"dayKey":"2026-02-31","day":0,"practicedIDs":[],"newlyLearned":0},
+          {"dayKey":"2026-02-31","practicedIDs":[],"newlyLearned":0},
           {"dayKey":"2026-07-22","day":0,"practicedIDs":[],"newlyLearned":2},
           {"dayKey":"2026-07-23","practicedIDs":"kaputt","newlyLearned":1}
         ]}

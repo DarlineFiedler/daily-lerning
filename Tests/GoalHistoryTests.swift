@@ -198,7 +198,7 @@ final class GoalHistoryTests: XCTestCase {
 
     func testInvalidSnapshotIsSkipped() throws {
         let json = """
-        {"days":[{"dayKey":"kaputt","day":0,"dailyTarget":4},{"dayKey":"2026-07-23","day":0,"dailyTarget":6}]}
+        {"days":[{"dayKey":"kaputt","dailyTarget":4},{"dayKey":"2026-07-23","day":0,"dailyTarget":6}]}
         """
         let h = try decode(json, legacyZone: "Europe/Berlin")
         XCTAssertEqual(h.days.map(\.dailyTarget), [6])

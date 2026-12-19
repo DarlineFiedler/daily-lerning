@@ -4,6 +4,12 @@ enum GoalHistoryKeys {
     static let log = "goal.history" // JSON-kodierte GoalHistory
 }
 
+/// Persistenz-Keys eines `GoalHistory.Entry`. Auf Dateiebene statt verschachtelt, weil der
+/// synthetisierte `GoalHistory.CodingKeys` sonst die Namenssuche gewinnt.
+private enum GoalEntryKeys: String, CodingKey {
+    case day, dayKey, dailyTarget, weeklyTarget, metricRaw
+}
+
 /// Reine, testbare Historie des selbst gesetzten Tages-/Wochenziels: pro Kalendertag
 /// ein Snapshot der an dem Tag geltenden Zielwerte (Tages-/Wochenziel + Metrik).
 /// Enthält keine Persistenz – `GoalHistoryStore` lädt/speichert sie (analog zu
@@ -12,12 +18,6 @@ enum GoalHistoryKeys {
 /// Nötig, weil das aktuelle Ziel (`GoalKeys`) nur als Einzelwert gespeichert wird – ohne
 /// diese Historie ließe sich später nicht mehr rekonstruieren, welches Ziel an einem
 /// bestimmten Tag galt (der Nutzer kann die Anzahl jederzeit ändern).
-/// Persistenz-Keys eines `GoalHistory.Entry`. Auf Dateiebene statt verschachtelt, weil der
-/// synthetisierte `GoalHistory.CodingKeys` sonst die Namenssuche gewinnt.
-private enum GoalEntryKeys: String, CodingKey {
-    case day, dayKey, dailyTarget, weeklyTarget, metricRaw
-}
-
 struct GoalHistory: Codable, Equatable {
 
     /// Ziel-Snapshot eines einzelnen Kalendertags.
