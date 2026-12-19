@@ -100,4 +100,58 @@ final class GoalHistoryTests: XCTestCase {
         XCTAssertEqual(decoded.days[0].weeklyTarget, 0)
         XCTAssertEqual(decoded.days[0].metricRaw, GoalMetric.practiced.rawValue)
     }
+
+    // MARK: - Zeitzonenwechsel (#199)
+
+    private func calendar(_ zone: String) -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.firstWeekday = 2
+        c.timeZone = TimeZone(identifier: zone)!
+        return c
+    }
+
+    private func at(_ c: Calendar, _ y: Int, _ m: Int, _ d: Int, _ h: Int) -> Date {
+        c.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+    }
+
+    func testSnapshotFromBerlinStaysOnItsDayInLondon() {
+        let berlin = calendar("Europe/Berlin"), london = calendar("Europe/London")
+        var h = GoalHistory().recordingSnapshot(dailyTarget: 10, weeklyTarget: 0, metric: .practiced,
+                                                on: at(berlin, 2026, 7, 23, 9), calendar: berlin)
+        XCTAssertEqual(h.entry(on: at(london, 2026, 7, 23, 15), calendar: london)?.dailyTarget, 10)
+        XCTAssertNil(h.entry(on: at(london, 2026, 7, 22, 15), calendar: london))
+        // Erneuter Snapshot in London am selben Tag überschreibt statt zu duplizieren.
+        h = h.recordingSnapshot(dailyTarget: 12, weeklyTarget: 0, metric: .practiced,
+                                on: at(london, 2026, 7, 23, 16), calendar: london)
+        XCTAssertEqual(h.days.count, 1)
+        XCTAssertEqual(h.entry(on: at(london, 2026, 7, 23, 17), calendar: london)?.dailyTarget, 12)
+    }
+
+    func testLatestEntryInWeekSurvivesTimezoneChange() {
+        let berlin = calendar("Europe/Berlin"), london = calendar("Europe/London")
+        // Mo 20.7. in Berlin gesetzt – in London liegt Berlin-Mitternacht noch am Sonntag.
+        let h = GoalHistory().recordingSnapshot(dailyTarget: 0, weeklyTarget: 30, metric: .practiced,
+                                                on: at(berlin, 2026, 7, 20, 9), calendar: berlin)
+        let weekStart = london.startOfWeek(for: at(london, 2026, 7, 22, 12))
+        XCTAssertEqual(h.latestEntry(inWeekStarting: weekStart, calendar: london)?.weeklyTarget, 30)
+    }
+
+    func testGoalStatsMatchesSnapshotAndActivityAfterTimezoneChange() {
+        let berlin = calendar("Europe/Berlin"), london = calendar("Europe/London")
+        let morning = at(berlin, 2026, 7, 23, 9)
+        let h = GoalHistory().recordingSnapshot(dailyTarget: 10, weeklyTarget: 0, metric: .practiced,
+                                                on: morning, calendar: berlin)
+        var a = WeeklyActivity()
+        for _ in 0 ..< 10 {
+            a = a.recording(wordID: UUID(), becameLearned: false, correct: true, on: morning, calendar: berlin)
+        }
+        let stats = GoalStats(activity: a, history: h, currentDailyTarget: 3, currentWeeklyTarget: 0,
+                              currentMetric: .practiced, calendar: london)
+        let day23 = at(london, 2026, 7, 23, 15)
+        XCTAssertEqual(stats.dailyTarget(on: day23), 10, "Snapshot des 23. bleibt am 23.")
+        XCTAssertEqual(stats.value(on: day23), 10)
+        XCTAssertEqual(stats.status(on: day23, asOf: day23), .reached)
+        XCTAssertEqual(stats.dailyTarget(on: at(london, 2026, 7, 22, 15)), 3,
+                       "Der Vortag übernimmt nicht das Ziel des 23.")
+    }
 }

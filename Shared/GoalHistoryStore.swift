@@ -37,6 +37,14 @@ struct GoalHistory: Codable, Equatable {
             weeklyTarget = try c.decodeIfPresent(Int.self, forKey: .weeklyTarget) ?? 0
             metricRaw = try c.decodeIfPresent(String.self, forKey: .metricRaw) ?? GoalMetric.practiced.rawValue
         }
+
+        /// Kalendertag des Snapshots. `day` ist eine lokale Mitternacht der Zone, in der er
+        /// geschrieben wurde; auf die nächste Mitternacht im aktuellen Kalender gerundet,
+        /// bleibt er nach einem Zeitzonenwechsel am selben Tag – passend zum Wochen-Log,
+        /// der Tage als `CalendarDay` führt (#199).
+        func calendarDay(in calendar: Calendar) -> CalendarDay {
+            CalendarDay(legacyTimestamp: day.timeIntervalSince1970, calendar: calendar)
+        }
     }
 
     var days: [Entry] = []
@@ -54,7 +62,8 @@ struct GoalHistory: Codable, Equatable {
                            on date: Date, calendar: Calendar) -> GoalHistory {
         var copy = self
         let day = calendar.startOfDay(for: date)
-        let existingIndex = copy.days.firstIndex { $0.day == day }
+        let today = CalendarDay(date, calendar: calendar)
+        let existingIndex = copy.days.firstIndex { $0.calendarDay(in: calendar) == today }
         // Ohne aktives Ziel und ohne bestehenden Eintrag nichts aufzeichnen (spart reine
         // Null-Einträge an ziel-losen Tagen). Ein vorhandener Eintrag wird dagegen weiter
         // aktualisiert, damit ein auf 0 zurückgesetztes Ziel den Tag korrekt „ausschaltet".
@@ -73,23 +82,26 @@ struct GoalHistory: Codable, Equatable {
 
     /// Ziel-Snapshot eines Tages, oder `nil` wenn für den Tag keiner existiert.
     func entry(on date: Date, calendar: Calendar) -> Entry? {
-        let day = calendar.startOfDay(for: date)
-        return days.first { $0.day == day }
+        let day = CalendarDay(date, calendar: calendar)
+        return days.first { $0.calendarDay(in: calendar) == day }
     }
 
     /// Jüngster Ziel-Snapshot innerhalb der Kalenderwoche ab `weekStart` – die
     /// Grundlage für das an dem Zeitraum geltende Wochenziel. `nil`, wenn die Woche
     /// keinen Eintrag hat.
     func latestEntry(inWeekStarting weekStart: Date, calendar: Calendar) -> Entry? {
-        guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) else { return nil }
-        return days.filter { $0.day >= weekStart && $0.day < weekEnd }.max { $0.day < $1.day }
+        let firstDay = CalendarDay(weekStart, calendar: calendar)
+        let weekEnd = firstDay.adding(days: 7)
+        return days
+            .map { (entry: $0, day: $0.calendarDay(in: calendar)) }
+            .filter { $0.day >= firstDay && $0.day < weekEnd }
+            .max { $0.day < $1.day }?.entry
     }
 
     /// Entfernt Einträge, die älter als `retentionDays` sind.
     private mutating func pruneHistory(before date: Date, calendar: Calendar) {
-        let start = calendar.startOfDay(for: date)
-        guard let cutoff = calendar.date(byAdding: .day, value: -Self.retentionDays, to: start) else { return }
-        days.removeAll { $0.day < cutoff }
+        let cutoff = CalendarDay(date, calendar: calendar).adding(days: -Self.retentionDays)
+        days.removeAll { $0.calendarDay(in: calendar) < cutoff }
     }
 }
 
@@ -139,7 +151,7 @@ struct GoalStats {
         // Dictionary-Projektion ist damit äquivalent zum bisherigen `first { … }`. Bei
         // (nur theoretisch, z.B. Legacy-Daten) doch kollidierenden Tagen gewinnt der erste
         // Eintrag – exakt wie `first { … }`.
-        entryByDay = Dictionary(history.days.map { (calendar.startOfDay(for: $0.day), $0) },
+        entryByDay = Dictionary(history.days.map { ($0.calendarDay(in: calendar).start(in: calendar), $0) },
                                 uniquingKeysWith: { first, _ in first })
         totalsByDay = Dictionary(
             activity.days.map {
@@ -221,7 +233,9 @@ struct GoalStats {
     func bestGoalStreak(asOf today: Date = .now) -> Int {
         let end = calendar.startOfDay(for: today)
         // Frühester relevanter Tag: der älteste mit Aktivität oder Ziel-Snapshot.
-        let earliest = (activity.days.map { $0.day.start(in: calendar) } + history.days.map(\.day)).min()
+        let activityDays = activity.days.map { $0.day.start(in: calendar) }
+        let snapshotDays = history.days.map { $0.calendarDay(in: calendar).start(in: calendar) }
+        let earliest = (activityDays + snapshotDays).min()
         guard let start = earliest.map({ calendar.startOfDay(for: $0) }) else { return 0 }
         var best = 0
         var run = 0

@@ -88,7 +88,7 @@ struct WeekBucket: Equatable {
 /// Persistenz-Keys eines `WeeklyActivity.DayEntry`. Auf Dateiebene statt verschachtelt,
 /// weil der synthetisierte `WeeklyActivity.CodingKeys` sonst die Namenssuche gewinnt.
 private enum DayEntryKeys: String, CodingKey {
-    case day, practicedIDs, newlyLearned, correctCount, wrongCount
+    case day, dayKey, practicedIDs, newlyLearned, correctCount, wrongCount
 }
 
 /// Reiner, testbarer Aktivitäts-Log für den Wochenrückblick: pro Kalendertag ein
@@ -100,13 +100,13 @@ private enum DayEntryKeys: String, CodingKey {
 /// Verbuchen weiter den Eintrag desselben Kalendertags, statt einen zweiten anzulegen (#199).
 struct WeeklyActivity: Codable, Equatable {
 
-    /// `userInfo`-Schlüssel für den Kalender, mit dem Alt-Einträge (absoluter Tagesanfang)
-    /// beim Decoding einem Kalendertag zugeordnet werden. Ohne Angabe gilt `.current`.
+    /// `userInfo`-Schlüssel für den Kalender, mit dem das Alt-Feld `day` (absoluter
+    /// Tagesanfang) gelesen bzw. geschrieben wird. Ohne Angabe gilt `.current`.
     static let legacyCalendarKey = CodingUserInfoKey(rawValue: "weeklyActivity.legacyCalendar")!
 
     /// Aggregat eines einzelnen Kalendertags.
     struct DayEntry: Codable, Equatable {
-        var day: CalendarDay // gespeichert als `yyyy-MM-dd`
+        var day: CalendarDay // gespeichert als `dayKey` (`yyyy-MM-dd`) plus Alt-Feld `day`
         var practicedIDs: Set<UUID> // eindeutige geübte Wörter → keine Doppelzählung
         var newlyLearned: Int // Wörter, die an diesem Tag erstmals „Gelernt" wurden
         var correctCount: Int // richtig beantwortete Antworten (für Trefferquote)
@@ -124,20 +124,21 @@ struct WeeklyActivity: Codable, Equatable {
         // Migrationssicher: alte Logs (vor der Trefferquote) haben keine
         // `correctCount`/`wrongCount`-Keys – ohne dieses eigene Decoding würde der
         // synthetisierte Decoder scheitern und die gesamte Historie verwerfen.
-        // Bis Build 97 war `day` ein absoluter Tagesanfang (`Date`, als Zahl kodiert); der
-        // wird wie beim Streak (#190) auf die nächste lokale Mitternacht gerundet.
+        // Maßgeblich ist `dayKey` (#199). Fehlt er (Einträge von Build ≤ 100), wird `day` –
+        // ein absoluter Tagesanfang – wie beim Streak (#190) auf die nächste lokale
+        // Mitternacht gerundet.
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: DayEntryKeys.self)
-            if let key = try? c.decode(String.self, forKey: .day) {
+            if let key = try c.decodeIfPresent(String.self, forKey: .dayKey) {
                 guard let parsed = CalendarDay(key: key) else {
-                    throw DecodingError.dataCorruptedError(forKey: .day, in: c,
+                    throw DecodingError.dataCorruptedError(forKey: .dayKey, in: c,
                                                            debugDescription: "Ungültiger Tag: \(key)")
                 }
                 day = parsed
             } else {
                 let legacy = try c.decode(Date.self, forKey: .day)
-                let calendar = decoder.userInfo[WeeklyActivity.legacyCalendarKey] as? Calendar ?? .current
-                day = CalendarDay(legacyTimestamp: legacy.timeIntervalSince1970, calendar: calendar)
+                day = CalendarDay(legacyTimestamp: legacy.timeIntervalSince1970,
+                                  calendar: WeeklyActivity.legacyCalendar(decoder.userInfo))
             }
             practicedIDs = try c.decode(Set<UUID>.self, forKey: .practicedIDs)
             newlyLearned = try c.decode(Int.self, forKey: .newlyLearned)
@@ -147,7 +148,10 @@ struct WeeklyActivity: Codable, Equatable {
 
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: DayEntryKeys.self)
-            try c.encode(day.key, forKey: .day)
+            try c.encode(day.key, forKey: .dayKey)
+            // Alt-Feld weiter mitschreiben: Ältere Builds lesen `day` als `Date` und würden
+            // ohne es den ganzen Log verwerfen (Downgrade, z. B. TestFlight-Rollback).
+            try c.encode(day.start(in: WeeklyActivity.legacyCalendar(encoder.userInfo)), forKey: .day)
             try c.encode(practicedIDs, forKey: .practicedIDs)
             try c.encode(newlyLearned, forKey: .newlyLearned)
             try c.encode(correctCount, forKey: .correctCount)
@@ -171,12 +175,26 @@ struct WeeklyActivity: Codable, Equatable {
 
     private enum ActivityKeys: String, CodingKey { case days }
 
+    fileprivate static func legacyCalendar(_ userInfo: [CodingUserInfoKey: Any]) -> Calendar {
+        userInfo[legacyCalendarKey] as? Calendar ?? .current
+    }
+
+    /// Liest einen Tageseintrag, ohne bei einem kaputten Eintrag den ganzen Log zu verwerfen.
+    private struct LossyDayEntry: Decodable {
+        let entry: DayEntry?
+        init(from decoder: Decoder) throws {
+            entry = try? DayEntry(from: decoder)
+        }
+    }
+
+    /// Unlesbare Einträge werden übersprungen, die übrigen Tage bleiben erhalten.
+    ///
     /// Vor #199 konnte ein Zeitzonenwechsel zwei Einträge für denselben Kalendertag
     /// erzeugen (Wörter doppelt gezählt). Nach der Migration fallen beide auf denselben
     /// `CalendarDay` – sie werden hier zu einem Eintrag zusammengeführt.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: ActivityKeys.self)
-        let decoded = try c.decodeIfPresent([DayEntry].self, forKey: .days) ?? []
+        let decoded = try (c.decodeIfPresent([LossyDayEntry].self, forKey: .days) ?? []).compactMap(\.entry)
         var merged: [DayEntry] = []
         var indexByDay: [CalendarDay: Int] = [:]
         for entry in decoded {

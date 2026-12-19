@@ -368,7 +368,7 @@ final class WeeklyReviewTests: XCTestCase {
         let reencoded = try JSONEncoder().encode(decoded)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
         let first = try XCTUnwrap((object["days"] as? [[String: Any]])?.first)
-        XCTAssertEqual(first["day"] as? String, "2026-07-23")
+        XCTAssertEqual(first["dayKey"] as? String, "2026-07-23")
         XCTAssertEqual(try JSONDecoder().decode(WeeklyActivity.self, from: reencoded), decoded)
     }
 
@@ -391,8 +391,31 @@ final class WeeklyReviewTests: XCTestCase {
         XCTAssertEqual(entry.wrongCount, 1)
     }
 
-    func testInvalidDayKeyFailsDecoding() {
-        let json = #"{"days":[{"day":"2026-02-31","practicedIDs":[],"newlyLearned":0}]}"#
-        XCTAssertThrowsError(try JSONDecoder().decode(WeeklyActivity.self, from: Data(json.utf8)))
+    func testInvalidEntryIsSkippedOthersSurvive() throws {
+        let json = """
+        {"days":[
+          {"dayKey":"2026-02-31","day":0,"practicedIDs":[],"newlyLearned":0},
+          {"dayKey":"2026-07-22","day":0,"practicedIDs":[],"newlyLearned":2},
+          {"dayKey":"2026-07-23","practicedIDs":"kaputt","newlyLearned":1}
+        ]}
+        """
+        let decoded = try JSONDecoder().decode(WeeklyActivity.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.days.map(\.day), [CalendarDay(year: 2026, month: 7, day: 22)])
+        XCTAssertEqual(decoded.days[0].newlyLearned, 2)
+    }
+
+    /// Ältere Builds lesen `day` als `Date` – das neue Format muss für sie lesbar bleiben.
+    func testEncodedLogStaysReadableForOlderBuilds() throws {
+        struct OldEntry: Decodable { let day: Date; let practicedIDs: Set<UUID>; let newlyLearned: Int }
+        struct OldLog: Decodable { let days: [OldEntry] }
+        let london = calendar("Europe/London")
+        var log = WeeklyActivity()
+        log = log.recording(wordID: UUID(), becameLearned: true, correct: true,
+                            on: at(london, 2026, 7, 23, 15), calendar: london)
+        let encoder = JSONEncoder()
+        encoder.userInfo[WeeklyActivity.legacyCalendarKey] = london
+        let old = try JSONDecoder().decode(OldLog.self, from: encoder.encode(log))
+        XCTAssertEqual(old.days.map(\.day), [london.startOfDay(for: at(london, 2026, 7, 23, 12))])
+        XCTAssertEqual(old.days[0].newlyLearned, 1)
     }
 }
