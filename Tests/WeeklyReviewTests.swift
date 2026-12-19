@@ -346,7 +346,7 @@ final class WeeklyReviewTests: XCTestCase {
 
     private func decode(_ json: String, legacyZone: String) throws -> WeeklyActivity {
         let decoder = JSONDecoder()
-        decoder.userInfo[WeeklyActivity.legacyCalendarKey] = calendar(legacyZone)
+        decoder.userInfo[DayLogCoding.legacyCalendarKey] = calendar(legacyZone)
         return try decoder.decode(WeeklyActivity.self, from: Data(json.utf8))
     }
 
@@ -413,7 +413,7 @@ final class WeeklyReviewTests: XCTestCase {
         log = log.recording(wordID: UUID(), becameLearned: true, correct: true,
                             on: at(london, 2026, 7, 23, 15), calendar: london)
         let encoder = JSONEncoder()
-        encoder.userInfo[WeeklyActivity.legacyCalendarKey] = london
+        encoder.userInfo[DayLogCoding.legacyCalendarKey] = london
         let old = try JSONDecoder().decode(OldLog.self, from: encoder.encode(log))
         XCTAssertEqual(old.days.map(\.day), [london.startOfDay(for: at(london, 2026, 7, 23, 12))])
         XCTAssertEqual(old.days[0].newlyLearned, 1)

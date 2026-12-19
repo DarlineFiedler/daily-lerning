@@ -12,16 +12,22 @@ enum GoalHistoryKeys {
 /// Nötig, weil das aktuelle Ziel (`GoalKeys`) nur als Einzelwert gespeichert wird – ohne
 /// diese Historie ließe sich später nicht mehr rekonstruieren, welches Ziel an einem
 /// bestimmten Tag galt (der Nutzer kann die Anzahl jederzeit ändern).
+/// Persistenz-Keys eines `GoalHistory.Entry`. Auf Dateiebene statt verschachtelt, weil der
+/// synthetisierte `GoalHistory.CodingKeys` sonst die Namenssuche gewinnt.
+private enum GoalEntryKeys: String, CodingKey {
+    case day, dayKey, dailyTarget, weeklyTarget, metricRaw
+}
+
 struct GoalHistory: Codable, Equatable {
 
     /// Ziel-Snapshot eines einzelnen Kalendertags.
     struct Entry: Codable, Equatable {
-        var day: Date // Tagesanfang
+        var day: CalendarDay // gespeichert als `dayKey` plus Alt-Feld `day` (siehe `DayLogCoding`)
         var dailyTarget: Int // an dem Tag geltendes Tagesziel (0 = aus)
         var weeklyTarget: Int // an dem Tag geltendes Wochenziel (0 = aus)
         var metricRaw: String // GoalMetric.rawValue an dem Tag
 
-        init(day: Date, dailyTarget: Int, weeklyTarget: Int, metricRaw: String) {
+        init(day: CalendarDay, dailyTarget: Int, weeklyTarget: Int, metricRaw: String) {
             self.day = day
             self.dailyTarget = dailyTarget
             self.weeklyTarget = weeklyTarget
@@ -30,24 +36,51 @@ struct GoalHistory: Codable, Equatable {
 
         // Migrationssicher: fehlende Felder in Alt-Logs fallen auf neutrale Werte
         // zurück, statt die gesamte Historie beim Decodieren zu verwerfen.
+        // Der Tag ist wie im Wochen-Log ein zeitzonenneutraler `CalendarDay` (#199).
         init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            day = try c.decode(Date.self, forKey: .day)
+            let c = try decoder.container(keyedBy: GoalEntryKeys.self)
+            day = try DayLogCoding.decodeDay(from: c, dayKey: .dayKey, legacyKey: .day, userInfo: decoder.userInfo)
             dailyTarget = try c.decodeIfPresent(Int.self, forKey: .dailyTarget) ?? 0
             weeklyTarget = try c.decodeIfPresent(Int.self, forKey: .weeklyTarget) ?? 0
             metricRaw = try c.decodeIfPresent(String.self, forKey: .metricRaw) ?? GoalMetric.practiced.rawValue
         }
 
-        /// Kalendertag des Snapshots. `day` ist eine lokale Mitternacht der Zone, in der er
-        /// geschrieben wurde; auf die nächste Mitternacht im aktuellen Kalender gerundet,
-        /// bleibt er nach einem Zeitzonenwechsel am selben Tag – passend zum Wochen-Log,
-        /// der Tage als `CalendarDay` führt (#199).
-        func calendarDay(in calendar: Calendar) -> CalendarDay {
-            CalendarDay(legacyTimestamp: day.timeIntervalSince1970, calendar: calendar)
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: GoalEntryKeys.self)
+            try DayLogCoding.encodeDay(day, into: &c, dayKey: .dayKey, legacyKey: .day, userInfo: encoder.userInfo)
+            try c.encode(dailyTarget, forKey: .dailyTarget)
+            try c.encode(weeklyTarget, forKey: .weeklyTarget)
+            try c.encode(metricRaw, forKey: .metricRaw)
         }
     }
 
     var days: [Entry] = []
+
+    init(days: [Entry] = []) {
+        self.days = days
+    }
+
+    private enum HistoryKeys: String, CodingKey { case days }
+
+    /// Unlesbare Einträge werden übersprungen (`GoalHistoryStore.load` sichert dann den
+    /// Rohwert). Vor #199 konnte ein Zeitzonenwechsel zwei Snapshots für denselben
+    /// Kalendertag erzeugen; nach der Migration fallen beide auf denselben Tag. Es gilt der
+    /// zuletzt geschriebene – er spiegelt, wie bei `recordingSnapshot`, den Endstand des Tages.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: HistoryKeys.self)
+        let decoded = try (c.decodeIfPresent([DayLogCoding.Lossy<Entry>].self, forKey: .days) ?? []).compactMap(\.value)
+        var unique: [Entry] = []
+        var indexByDay: [CalendarDay: Int] = [:]
+        for entry in decoded {
+            if let index = indexByDay[entry.day] {
+                unique[index] = entry
+            } else {
+                indexByDay[entry.day] = unique.count
+                unique.append(entry)
+            }
+        }
+        days = unique
+    }
 
     /// Aufbewahrungsfenster (Tage) – deckungsgleich mit dem Aktivitäts-Log, damit
     /// Kalender/Statistik über denselben Zeitraum auswertbar bleiben.
@@ -61,9 +94,8 @@ struct GoalHistory: Codable, Equatable {
     func recordingSnapshot(dailyTarget: Int, weeklyTarget: Int, metric: GoalMetric,
                            on date: Date, calendar: Calendar) -> GoalHistory {
         var copy = self
-        let day = calendar.startOfDay(for: date)
-        let today = CalendarDay(date, calendar: calendar)
-        let existingIndex = copy.days.firstIndex { $0.calendarDay(in: calendar) == today }
+        let day = CalendarDay(date, calendar: calendar)
+        let existingIndex = copy.days.firstIndex { $0.day == day }
         // Ohne aktives Ziel und ohne bestehenden Eintrag nichts aufzeichnen (spart reine
         // Null-Einträge an ziel-losen Tagen). Ein vorhandener Eintrag wird dagegen weiter
         // aktualisiert, damit ein auf 0 zurückgesetztes Ziel den Tag korrekt „ausschaltet".
@@ -83,7 +115,7 @@ struct GoalHistory: Codable, Equatable {
     /// Ziel-Snapshot eines Tages, oder `nil` wenn für den Tag keiner existiert.
     func entry(on date: Date, calendar: Calendar) -> Entry? {
         let day = CalendarDay(date, calendar: calendar)
-        return days.first { $0.calendarDay(in: calendar) == day }
+        return days.first { $0.day == day }
     }
 
     /// Jüngster Ziel-Snapshot innerhalb der Kalenderwoche ab `weekStart` – die
@@ -92,16 +124,13 @@ struct GoalHistory: Codable, Equatable {
     func latestEntry(inWeekStarting weekStart: Date, calendar: Calendar) -> Entry? {
         let firstDay = CalendarDay(weekStart, calendar: calendar)
         let weekEnd = firstDay.adding(days: 7)
-        return days
-            .map { (entry: $0, day: $0.calendarDay(in: calendar)) }
-            .filter { $0.day >= firstDay && $0.day < weekEnd }
-            .max { $0.day < $1.day }?.entry
+        return days.filter { $0.day >= firstDay && $0.day < weekEnd }.max { $0.day < $1.day }
     }
 
     /// Entfernt Einträge, die älter als `retentionDays` sind.
     private mutating func pruneHistory(before date: Date, calendar: Calendar) {
         let cutoff = CalendarDay(date, calendar: calendar).adding(days: -Self.retentionDays)
-        days.removeAll { $0.calendarDay(in: calendar) < cutoff }
+        days.removeAll { $0.day < cutoff }
     }
 }
 
@@ -146,12 +175,11 @@ struct GoalStats {
         self.calendar = calendar
 
         // Tages-Indizes einmalig aufbauen: wandelt die bis zu 3 linearen `first { … }`-
-        // Scans pro Tag in O(1)-Lookups um. `recordingSnapshot`/`recording` sind idempotent
-        // pro Kalendertag, es gibt also je `startOfDay` höchstens einen Eintrag – die
-        // Dictionary-Projektion ist damit äquivalent zum bisherigen `first { … }`. Bei
-        // (nur theoretisch, z.B. Legacy-Daten) doch kollidierenden Tagen gewinnt der erste
-        // Eintrag – exakt wie `first { … }`.
-        entryByDay = Dictionary(history.days.map { ($0.calendarDay(in: calendar).start(in: calendar), $0) },
+        // Scans pro Tag in O(1)-Lookups um. Beide Logs führen je `CalendarDay` höchstens
+        // einen Eintrag – `recordingSnapshot`/`recording` sind idempotent pro Kalendertag,
+        // und beim Laden werden Alt-Duplikate zusammengeführt (#199). `uniquingKeysWith`
+        // greift damit nur bei von Hand gebauten Daten (Tests).
+        entryByDay = Dictionary(history.days.map { ($0.day.start(in: calendar), $0) },
                                 uniquingKeysWith: { first, _ in first })
         totalsByDay = Dictionary(
             activity.days.map {
@@ -234,7 +262,7 @@ struct GoalStats {
         let end = calendar.startOfDay(for: today)
         // Frühester relevanter Tag: der älteste mit Aktivität oder Ziel-Snapshot.
         let activityDays = activity.days.map { $0.day.start(in: calendar) }
-        let snapshotDays = history.days.map { $0.calendarDay(in: calendar).start(in: calendar) }
+        let snapshotDays = history.days.map { $0.day.start(in: calendar) }
         let earliest = (activityDays + snapshotDays).min()
         guard let start = earliest.map({ calendar.startOfDay(for: $0) }) else { return 0 }
         var best = 0
@@ -363,7 +391,7 @@ enum GoalHistoryStore {
 
     private static func load() -> GoalHistory {
         // Bei korruptem Blob den Rohwert sichern, statt ihn beim nächsten save() zu verlieren.
-        d.decodeJSONOrPreserve(GoalHistory.self, forKey: GoalHistoryKeys.log) ?? GoalHistory()
+        d.loadDayLog(GoalHistory.self, forKey: GoalHistoryKeys.log) ?? GoalHistory()
     }
 
     private static func save(_ history: GoalHistory) {

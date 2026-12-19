@@ -107,7 +107,7 @@ final class GoalStatsTests: XCTestCase {
     func testDayLookupPicksFirstEntryOnDuplicateDay() {
         // Falls die Historie (z.B. durch Legacy-Daten) zwei Einträge für denselben Tag
         // enthält, gewinnt – wie beim alten `first { … }` – der erste.
-        let d = cal.startOfDay(for: day(2026, 7, 21))
+        let d = CalendarDay(day(2026, 7, 21), calendar: cal)
         var h = GoalHistory()
         h.days = [
             GoalHistory.Entry(day: d, dailyTarget: 3, weeklyTarget: 0,
