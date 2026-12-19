@@ -170,9 +170,12 @@ struct GoalStats {
         )
     }
 
-    /// Ältester Tag mit Ziel-Snapshot – vorher galt nie ein Ziel. Untergrenze für den
-    /// Ziel-Kalender. `nil` ohne jede Historie.
-    var firstTrackedDay: Date? { sortedEntries.first?.day }
+    /// Ältester Tag mit aktivem Ziel-Snapshot (Tages- oder Wochenziel > 0) – vorher galt
+    /// nie ein Ziel. Untergrenze für den Ziel-Kalender. Reine Abschalt-Einträge (0/0)
+    /// zählen nicht. `nil`, wenn nie ein Ziel aktiv war.
+    var firstTrackedDay: Date? {
+        sortedEntries.first { $0.dailyTarget > 0 || $0.weeklyTarget > 0 }?.day
+    }
 
     // MARK: - Tageswerte
 
@@ -313,12 +316,17 @@ struct GoalStats {
 
     // MARK: - Wochenziel
 
-    /// Für die Woche ab `weekStart` maßgeblicher Snapshot: der jüngste Eintrag vor
-    /// Wochenende – also der jüngste der Woche, sonst das aus einer Vorwoche weiter
-    /// geltende Ziel. `nil`, wenn bis dahin nie ein Ziel galt.
+    /// Für die Woche ab `weekStart` maßgeblicher Snapshot: unter dem zu Wochenbeginn
+    /// geltenden Eintrag (ggf. aus einer Vorwoche) und allen Einträgen der Woche der mit
+    /// dem höchsten Wochenziel, bei Gleichstand der jüngste. So nimmt ein späteres
+    /// Abschalten einer bereits erreichten Woche den Stern nicht rückwirkend weg – es wirkt
+    /// erst ab der Folgewoche. `nil`, wenn bis Wochenende nie ein Ziel galt.
     private func weekEntry(weekStarting weekStart: Date) -> GoalHistory.Entry? {
-        guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) else { return nil }
-        return latestEntry(before: weekEnd)
+        let start = calendar.startOfDay(for: weekStart)
+        guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: start) else { return nil }
+        let inWeek = sortedEntries.filter { $0.day > start && $0.day < weekEnd }
+        let candidates = [entry(on: start)].compactMap { $0 } + inWeek
+        return candidates.max { ($0.weeklyTarget, $0.day) < ($1.weeklyTarget, $1.day) }
     }
 
     /// An der Woche ab `weekStart` geltendes Wochenziel; `0` ohne geltendes Ziel.
@@ -357,11 +365,9 @@ struct GoalStats {
 
 extension GoalStats {
     /// Baut die Ziel-Statistik aus den persistierten Stores – die Bezugsquelle für den
-    /// Statistik-Screen. Schreibt vorher den heutigen Snapshot, damit der heutige Tag
-    /// sicher mit den aktuell eingestellten Werten gewertet wird (idempotent; schreibt
-    /// nur bei Änderung).
-    static func current(on date: Date = .now, calendar: Calendar = .current) -> GoalStats {
-        GoalHistoryStore.snapshotToday(on: date, calendar: calendar)
+    /// Statistik-Screen. Rein lesend; den heutigen Snapshot schreibt der Aufrufer vorher
+    /// (`GoalHistoryStore.snapshotToday`, z.B. in `GoalStatsView.onAppear`).
+    static func current(calendar: Calendar = .current) -> GoalStats {
         let d = AppGroup.defaults
         let metric = GoalMetric(rawValue: d.string(forKey: GoalKeys.metric) ?? "") ?? .practiced
         return GoalStats(

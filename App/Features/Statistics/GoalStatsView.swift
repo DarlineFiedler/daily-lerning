@@ -42,6 +42,14 @@ struct GoalStatsView: View {
             }
             // Widget-Antworten beim Vordergrund-Wechsel verbucht (#169) → Momentaufnahme
             // auffrischen, sonst zeigt ein offenes Sheet den alten Tages-/Wochenstand.
+            // Heutigen Ziel-Snapshot sicherstellen und neu laden: Ohne Rückfall auf das
+            // aktuelle Ziel (#198) stünde heute sonst auf „kein Ziel", falls der Screen ohne
+            // vorheriges Home-Erscheinen geöffnet wird. Bewusst hier statt in
+            // `GoalStats.current()`, das aus dem `@State`-Startwert läuft.
+            .onAppear {
+                GoalHistoryStore.snapshotToday()
+                reloadStats()
+            }
             .onReceive(NotificationCenter.default.publisher(for: .widgetResultsReconciled)) { _ in
                 stats = GoalStats.current()
             }

@@ -298,6 +298,38 @@ final class GoalStatsTests: XCTestCase {
         XCTAssertEqual(s.weeklyTarget(forWeekStarting: twoWeeksAgo), 0)
     }
 
+    func testSwitchingWeeklyGoalOffLaterKeepsReachedWeek() {
+        // Wochenziel 5 seit der Vorwoche, bis Di erreicht, am Do (heute) abgeschaltet →
+        // die Woche bleibt erreicht; das Abschalten wirkt erst ab der Folgewoche.
+        let a = practiced(WeeklyActivity(), count: 5, on: day(2026, 7, 21))
+        var h = goal(daily: 0, weekly: 5, from: day(2026, 7, 14))
+        h = snap(h, daily: 0, weekly: 0, on: today)
+        let s = stats(activity: a, history: h)
+        let thisWeek = cal.startOfWeek(for: today)
+        XCTAssertEqual(s.weeklyTarget(forWeekStarting: thisWeek), 5)
+        XCTAssertTrue(s.weekReached(weekStarting: thisWeek))
+        let nextWeek = cal.date(byAdding: .day, value: 7, to: thisWeek)!
+        XCTAssertEqual(s.weeklyTarget(forWeekStarting: nextWeek), 0)
+    }
+
+    func testWeeklyTargetRaisedMidWeekUsesHigherTarget() {
+        var h = goal(daily: 0, weekly: 5, from: day(2026, 7, 14))
+        h = snap(h, daily: 0, weekly: 8, on: day(2026, 7, 22))
+        XCTAssertEqual(stats(history: h).weeklyTarget(forWeekStarting: cal.startOfWeek(for: today)), 8)
+    }
+
+    func testFirstTrackedDayIgnoresSwitchedOffEntries() {
+        // Altdaten können mit einem 0/0-Eintrag beginnen – der zählt nicht als Ziel-Beginn.
+        var h = GoalHistory()
+        h.days = [
+            GoalHistory.Entry(day: cal.startOfDay(for: day(2026, 6, 3)), dailyTarget: 0,
+                              weeklyTarget: 0, metricRaw: GoalMetric.practiced.rawValue),
+            GoalHistory.Entry(day: cal.startOfDay(for: day(2026, 7, 10)), dailyTarget: 5,
+                              weeklyTarget: 0, metricRaw: GoalMetric.practiced.rawValue)
+        ]
+        XCTAssertEqual(stats(history: h).firstTrackedDay, cal.startOfDay(for: day(2026, 7, 10)))
+    }
+
     func testWeekMetricComesFromGoverningSnapshot() {
         let s = stats(history: goal(daily: 0, weekly: 3, from: day(2026, 7, 14)), metric: .practiced)
         let thisWeek = cal.startOfWeek(for: today)
