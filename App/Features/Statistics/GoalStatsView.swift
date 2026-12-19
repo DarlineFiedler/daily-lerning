@@ -13,14 +13,18 @@ struct GoalStatsView: View {
     /// Beim Öffnen einmal aus den Stores geladen (statt bei jeder Body-Auswertung neu
     /// zu dekodieren); der Screen ist ohnehin nur eine Momentaufnahme. Nach dem Schließen
     /// der Ziel-Einstellungen wird sie neu geladen (#206).
-    @State private var stats = GoalStats.current()
+    /// Erst in `onAppear` geladen – nachdem der heutige Snapshot geschrieben ist –, damit
+    /// der erste Frame heute nicht kurz als „kein Ziel" zeigt.
+    @State private var stats: GoalStats?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                    metricsSection(stats)
-                    calendarSection(stats)
+                    if let stats {
+                        metricsSection(stats)
+                        calendarSection(stats)
+                    }
                     heatmapSection
                 }
                 .padding(Theme.Spacing.m)
@@ -40,16 +44,15 @@ struct GoalStatsView: View {
                     }
                 }
             }
-            // Widget-Antworten beim Vordergrund-Wechsel verbucht (#169) → Momentaufnahme
-            // auffrischen, sonst zeigt ein offenes Sheet den alten Tages-/Wochenstand.
-            // Heutigen Ziel-Snapshot sicherstellen und neu laden: Ohne Rückfall auf das
+            // Heutigen Ziel-Snapshot sicherstellen und erst dann laden: Ohne Rückfall auf das
             // aktuelle Ziel (#198) stünde heute sonst auf „kein Ziel", falls der Screen ohne
-            // vorheriges Home-Erscheinen geöffnet wird. Bewusst hier statt in
-            // `GoalStats.current()`, das aus dem `@State`-Startwert läuft.
+            // vorheriges Home-Erscheinen geöffnet wird. `GoalStats.current()` bleibt lesend.
             .onAppear {
-                GoalHistoryStore.snapshotToday()
+                GoalHistoryStore.snapshotToday(on: today)
                 reloadStats()
             }
+            // Widget-Antworten beim Vordergrund-Wechsel verbucht (#169) → Momentaufnahme
+            // auffrischen, sonst zeigt ein offenes Sheet den alten Tages-/Wochenstand.
             .onReceive(NotificationCenter.default.publisher(for: .widgetResultsReconciled)) { _ in
                 stats = GoalStats.current()
             }

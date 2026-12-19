@@ -64,7 +64,6 @@ final class GoalHistoryTests: XCTestCase {
         h = snapshot(h, daily: 0, weekly: 0, on: day(2026, 7, 23))
         XCTAssertEqual(h.days.count, 2)
         XCTAssertEqual(h.entry(on: day(2026, 7, 23), calendar: cal)?.dailyTarget, 0)
-        XCTAssertEqual(h.effectiveEntry(on: day(2026, 7, 25), calendar: cal)?.dailyTarget, 0)
     }
 
     func testSnapshotSkipsZeroGoalWhenAlreadySwitchedOff() {
@@ -76,33 +75,49 @@ final class GoalHistoryTests: XCTestCase {
         XCTAssertNil(h.entry(on: day(2026, 7, 22), calendar: cal))
     }
 
-    func testEffectiveEntryIsLatestOnOrBeforeDay() {
-        var h = snapshot(GoalHistory(), daily: 3, weekly: 0, on: day(2026, 7, 10))
-        h = snapshot(h, daily: 7, weekly: 0, on: day(2026, 7, 20))
-        XCTAssertNil(h.effectiveEntry(on: day(2026, 7, 9), calendar: cal))
-        XCTAssertEqual(h.effectiveEntry(on: day(2026, 7, 10), calendar: cal)?.dailyTarget, 3)
-        XCTAssertEqual(h.effectiveEntry(on: day(2026, 7, 19), calendar: cal)?.dailyTarget, 3)
-        XCTAssertEqual(h.effectiveEntry(on: day(2026, 7, 25), calendar: cal)?.dailyTarget, 7)
+    func testSnapshotMatchesSameDayAcrossTimeZones() {
+        // Eintrag desselben Kalendertags mit anderem Zeitstempel (z.B. vor einem
+        // Zeitzonenwechsel gespeichert) wird aktualisiert statt verdoppelt.
+        var h = GoalHistory()
+        let shifted = cal.startOfDay(for: day(2026, 7, 23)).addingTimeInterval(6 * 3600)
+        h.days = [GoalHistory.Entry(day: shifted, dailyTarget: 5, weeklyTarget: 0,
+                                    metricRaw: GoalMetric.practiced.rawValue)]
+        h = snapshot(h, daily: 3, weekly: 0, on: day(2026, 7, 23))
+        XCTAssertEqual(h.days.count, 1)
+        XCTAssertEqual(h.days.first?.dailyTarget, 3)
+    }
+
+    // MARK: - Altdaten-Bereinigung
+
+    func testLegacyMigrationDatesSwitchOffAfterLastActiveEntry() {
+        let h = snapshot(GoalHistory(), daily: 5, weekly: 0, on: day(2026, 7, 10))
+        let migrated = h.migratingLegacySwitchOff(dailyTarget: 0, weeklyTarget: 0,
+                                                  on: day(2026, 7, 23), calendar: cal)
+        XCTAssertEqual(migrated.days.count, 2)
+        XCTAssertEqual(migrated.entry(on: day(2026, 7, 11), calendar: cal)?.dailyTarget, 0)
+    }
+
+    func testLegacyMigrationKeepsHistoryWhenGoalActiveOrAlreadyOff() {
+        let active = snapshot(GoalHistory(), daily: 5, weekly: 0, on: day(2026, 7, 10))
+        // Ziel aktuell aktiv → nichts zu tun.
+        XCTAssertEqual(active.migratingLegacySwitchOff(dailyTarget: 5, weeklyTarget: 0,
+                                                       on: day(2026, 7, 23), calendar: cal), active)
+        // Letzter Eintrag schon aus → nichts zu tun.
+        let off = snapshot(active, daily: 0, weekly: 0, on: day(2026, 7, 12))
+        XCTAssertEqual(off.migratingLegacySwitchOff(dailyTarget: 0, weeklyTarget: 0,
+                                                    on: day(2026, 7, 23), calendar: cal), off)
+        // Letzter Eintrag ist heute → Abschalten übernimmt `recordingSnapshot` selbst.
+        let today = snapshot(GoalHistory(), daily: 5, weekly: 0, on: day(2026, 7, 23))
+        XCTAssertEqual(today.migratingLegacySwitchOff(dailyTarget: 0, weeklyTarget: 0,
+                                                      on: day(2026, 7, 23), calendar: cal), today)
+        XCTAssertEqual(GoalHistory().migratingLegacySwitchOff(dailyTarget: 0, weeklyTarget: 0,
+                                                              on: day(2026, 7, 23), calendar: cal),
+                       GoalHistory())
     }
 
     func testEntryIsNilForDayWithoutSnapshot() {
         let h = snapshot(GoalHistory(), daily: 5, weekly: 30, on: day(2026, 7, 23))
         XCTAssertNil(h.entry(on: day(2026, 7, 22), calendar: cal))
-    }
-
-    // MARK: - Wochen-Lookup
-
-    func testLatestEntryInWeekPicksMostRecentDay() {
-        var h = snapshot(GoalHistory(), daily: 3, weekly: 20, on: day(2026, 7, 20)) // Mo
-        h = snapshot(h, daily: 6, weekly: 40, on: day(2026, 7, 22)) // Mi (jünger)
-        let weekStart = cal.startOfWeek(for: day(2026, 7, 22))
-        XCTAssertEqual(h.latestEntry(inWeekStarting: weekStart, calendar: cal)?.weeklyTarget, 40)
-    }
-
-    func testLatestEntryInWeekIsNilWhenNoEntry() {
-        let h = snapshot(GoalHistory(), daily: 3, weekly: 20, on: day(2026, 7, 13)) // Vorwoche
-        let weekStart = cal.startOfWeek(for: day(2026, 7, 22))
-        XCTAssertNil(h.latestEntry(inWeekStarting: weekStart, calendar: cal))
     }
 
     // MARK: - Aufbewahrung
@@ -126,7 +141,7 @@ final class GoalHistoryTests: XCTestCase {
                               to: cal.startOfDay(for: recent))!
         XCTAssertEqual(h.days.count, 2)
         XCTAssertEqual(h.days.map(\.day).min(), cutoff)
-        XCTAssertEqual(h.effectiveEntry(on: cutoff, calendar: cal)?.dailyTarget, 4)
+        XCTAssertEqual(h.entry(on: cutoff, calendar: cal)?.dailyTarget, 4)
     }
 
     func testPruningDropsSwitchedOffAnchor() {

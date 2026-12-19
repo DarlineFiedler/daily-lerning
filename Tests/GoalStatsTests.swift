@@ -145,19 +145,20 @@ final class GoalStatsTests: XCTestCase {
         XCTAssertEqual(s.value(on: day(2026, 7, 22)), 3)
     }
 
-    func testDayLookupPicksFirstEntryOnDuplicateDay() {
-        // Falls die Historie (z.B. durch Legacy-Daten) zwei Einträge für denselben Tag
-        // enthält, gewinnt – wie beim alten `first { … }` – der erste.
+    func testDayLookupPicksNewestEntryOnDuplicateDay() {
+        // Zwei Einträge desselben Tages (Altdaten, z.B. Zeitzonenwechsel): Der zuletzt
+        // angehängte, neueste Stand gewinnt – er gilt auch für die Folgetage weiter.
         let d = cal.startOfDay(for: day(2026, 7, 21))
         var h = GoalHistory()
         h.days = [
             GoalHistory.Entry(day: d, dailyTarget: 3, weeklyTarget: 0,
                               metricRaw: GoalMetric.practiced.rawValue),
-            GoalHistory.Entry(day: d, dailyTarget: 9, weeklyTarget: 0,
+            GoalHistory.Entry(day: d.addingTimeInterval(3600), dailyTarget: 9, weeklyTarget: 0,
                               metricRaw: GoalMetric.practiced.rawValue)
         ]
         let s = stats(history: h)
-        XCTAssertEqual(s.dailyTarget(on: day(2026, 7, 21)), 3)
+        XCTAssertEqual(s.dailyTarget(on: day(2026, 7, 21)), 9)
+        XCTAssertEqual(s.dailyTarget(on: day(2026, 7, 22)), 9)
     }
 
     // MARK: - Tages-Status
@@ -328,6 +329,27 @@ final class GoalStatsTests: XCTestCase {
                               weeklyTarget: 0, metricRaw: GoalMetric.practiced.rawValue)
         ]
         XCTAssertEqual(stats(history: h).firstTrackedDay, cal.startOfDay(for: day(2026, 7, 10)))
+    }
+
+    func testWeeklyTargetLoweredMidWeekUsesLowerTarget() {
+        // Wie auf Home: gesenktes Ziel gilt für die Woche (7 von 5 → erreicht).
+        let a = practiced(WeeklyActivity(), count: 7, on: day(2026, 7, 22))
+        var h = goal(daily: 0, weekly: 10, from: day(2026, 7, 14))
+        h = snap(h, daily: 0, weekly: 5, on: day(2026, 7, 22))
+        let s = stats(activity: a, history: h)
+        let thisWeek = cal.startOfWeek(for: today)
+        XCTAssertEqual(s.weeklyTarget(forWeekStarting: thisWeek), 5)
+        XCTAssertTrue(s.weekReached(weekStarting: thisWeek))
+    }
+
+    func testSwitchingWeeklyGoalOffOnWeekStartKeepsReachedWeek() {
+        // Abschalten am Montag selbst: das Vorwochen-Ziel gilt für diese Woche weiter.
+        let monday = day(2026, 7, 20)
+        let a = practiced(WeeklyActivity(), count: 3, on: monday)
+        var h = goal(daily: 0, weekly: 3, from: day(2026, 7, 14))
+        h = snap(h, daily: 0, weekly: 0, on: monday)
+        let s = stats(activity: a, history: h)
+        XCTAssertTrue(s.weekReached(weekStarting: cal.startOfWeek(for: today)))
     }
 
     func testWeekMetricComesFromGoverningSnapshot() {
