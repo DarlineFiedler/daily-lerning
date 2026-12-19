@@ -27,7 +27,9 @@ final class PrivacyManifestTests: XCTestCase {
         let reasons = try accessedAPIReasons(loadManifest(at: appManifestURL))
         // CA92.1: eigene `UserDefaults.standard`-Werte; 1C8F.1: geteilte App-Group-Suite.
         XCTAssertEqual(reasons["NSPrivacyAccessedAPICategoryUserDefaults"], ["CA92.1", "1C8F.1"])
-        // 3B52.1: Dateigröße einer per Dokument-Picker gewählten Datei (CSV-Import).
+        // 3B52.1: Dateigröße von Dateien, die die Nutzerin per Dokument-Picker wählt – an ZWEI Stellen:
+        // CSV-Import (`VocabImportView`, `.fileSizeKey` + `attributesOfItem`) und Backup-Restore
+        // (`SettingsView.restoreBackup`, `.fileSizeKey`). Der Grund bleibt nötig, solange eine davon existiert.
         XCTAssertEqual(reasons["NSPrivacyAccessedAPICategoryFileTimestamp"], ["3B52.1"])
     }
 
@@ -55,12 +57,14 @@ final class PrivacyManifestTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(manifest["NSPrivacyCollectedDataTypes"] as? [Any]).count, 0)
     }
 
-    private func accessedAPIReasons(_ manifest: [String: Any]) throws -> [String: [String]] {
+    /// Gründe je API-Kategorie als Menge – die Reihenfolge im Manifest ist für Apple egal, ein
+    /// Umsortieren (z. B. durch Xcodes Plist-Editor) darf den Test nicht rot machen.
+    private func accessedAPIReasons(_ manifest: [String: Any]) throws -> [String: Set<String>] {
         let entries = try XCTUnwrap(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
-        var result: [String: [String]] = [:]
+        var result: [String: Set<String>] = [:]
         for entry in entries {
             let type = try XCTUnwrap(entry["NSPrivacyAccessedAPIType"] as? String)
-            result[type] = try XCTUnwrap(entry["NSPrivacyAccessedAPITypeReasons"] as? [String])
+            result[type] = try Set(XCTUnwrap(entry["NSPrivacyAccessedAPITypeReasons"] as? [String]))
         }
         return result
     }
