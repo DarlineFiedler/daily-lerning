@@ -80,4 +80,13 @@ final class DayLogStoreTests: XCTestCase {
         XCTAssertNotNil(try storedEntries().first?["dayKey"] as? String)
         XCTAssertNotNil(try storedEntries().first?["day"] as? Double, "Alt-Feld bleibt für ältere Builds")
     }
+
+    func testBlobWithoutDaysCountsAsCorrupt() {
+        // Falsche Form (z. B. fremdes Top-Level-Feld) ist kein leerer Log, sondern kaputt.
+        let json = #"{"eintraege":[]}"#
+        store(json)
+        XCTAssertNil(defaults.loadDayLog(WeeklyActivity.self, forKey: key))
+        XCTAssertNil(defaults.loadDayLog(GoalHistory.self, forKey: key))
+        XCTAssertEqual(defaults.data(forKey: key + ".corrupt"), Data(json.utf8))
+    }
 }

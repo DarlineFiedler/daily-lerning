@@ -68,7 +68,7 @@ struct GoalHistory: Codable, Equatable {
     /// zuletzt geschriebene – er spiegelt, wie bei `recordingSnapshot`, den Endstand des Tages.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: HistoryKeys.self)
-        let decoded = try (c.decodeIfPresent([DayLogCoding.Lossy<Entry>].self, forKey: .days) ?? []).compactMap(\.value)
+        let decoded = try c.decode([DayLogCoding.Lossy<Entry>].self, forKey: .days).compactMap(\.value)
         var unique: [Entry] = []
         var indexByDay: [CalendarDay: Int] = [:]
         for entry in decoded {

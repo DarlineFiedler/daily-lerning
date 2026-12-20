@@ -163,7 +163,7 @@ struct WeeklyActivity: Codable, Equatable {
     /// `CalendarDay` – sie werden hier zu einem Eintrag zusammengeführt.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: ActivityKeys.self)
-        let decoded = try (c.decodeIfPresent([DayLogCoding.Lossy<DayEntry>].self, forKey: .days) ?? []).compactMap(\.value)
+        let decoded = try c.decode([DayLogCoding.Lossy<DayEntry>].self, forKey: .days).compactMap(\.value)
         var merged: [DayEntry] = []
         var indexByDay: [CalendarDay: Int] = [:]
         for entry in decoded {
