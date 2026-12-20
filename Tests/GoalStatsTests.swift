@@ -65,6 +65,18 @@ final class GoalStatsTests: XCTestCase {
         XCTAssertEqual(s.value(on: day(2026, 7, 22)), 1)
     }
 
+    func testActivityFromOtherTimezoneStaysOnItsDay() {
+        // In Berlin geübt, Statistik in London angesehen (#199): Wert bleibt am 22.
+        let a = practiced(WeeklyActivity(), count: 2, on: day(2026, 7, 22))
+        var london = cal
+        london.timeZone = TimeZone(identifier: "Europe/London")!
+        let s = GoalStats(activity: a, history: GoalHistory(), currentDailyTarget: 0,
+                          currentWeeklyTarget: 0, currentMetric: .practiced, calendar: london)
+        let noonLondon = london.date(from: DateComponents(year: 2026, month: 7, day: 22, hour: 12))!
+        XCTAssertEqual(s.value(on: noonLondon), 2)
+        XCTAssertEqual(s.value(on: london.date(byAdding: .day, value: -1, to: noonLondon)!), 0)
+    }
+
     func testValueIsZeroForDayWithoutActivity() {
         // Aktivität nur am 21., Abfrage am 22. → Default-Tageswert 0 (aus dem Index).
         let a = practiced(WeeklyActivity(), count: 3, on: day(2026, 7, 21))
@@ -95,7 +107,7 @@ final class GoalStatsTests: XCTestCase {
     func testDayLookupPicksFirstEntryOnDuplicateDay() {
         // Falls die Historie (z.B. durch Legacy-Daten) zwei Einträge für denselben Tag
         // enthält, gewinnt – wie beim alten `first { … }` – der erste.
-        let d = cal.startOfDay(for: day(2026, 7, 21))
+        let d = CalendarDay(day(2026, 7, 21), calendar: cal)
         var h = GoalHistory()
         h.days = [
             GoalHistory.Entry(day: d, dailyTarget: 3, weeklyTarget: 0,
