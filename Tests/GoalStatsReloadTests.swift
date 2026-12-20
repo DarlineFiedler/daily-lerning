@@ -7,7 +7,8 @@ import XCTest
 /// sofort liefert. Schreibt in `AppGroup.defaults`; die Keys werden je Test gesichert und
 /// wiederhergestellt.
 final class GoalStatsReloadTests: XCTestCase {
-    private static let keys = [GoalKeys.daily, GoalKeys.weekly, GoalKeys.metric, GoalHistoryKeys.log]
+    private static let keys = [GoalKeys.daily, GoalKeys.weekly, GoalKeys.metric, GoalHistoryKeys.log,
+                                GoalHistoryKeys.switchOffMigrated]
     private var saved: [String: Any?] = [:]
 
     override func setUp() {
@@ -40,5 +41,32 @@ final class GoalStatsReloadTests: XCTestCase {
         GoalHistoryStore.snapshotToday(on: today)
 
         XCTAssertEqual(GoalStats.current().dailyTarget(on: today), 3)
+    }
+
+    func testCurrentDoesNotWriteSnapshot() {
+        // `current()` ist rein lesend; den heutigen Snapshot schreibt
+        // `GoalStatsView.onAppear` über `snapshotToday`.
+        let today = Date.now
+        AppGroup.defaults.set(7, forKey: GoalKeys.daily)
+        XCTAssertEqual(GoalStats.current().dailyTarget(on: today), 0)
+        XCTAssertNil(AppGroup.defaults.object(forKey: GoalHistoryKeys.log))
+        GoalHistoryStore.snapshotToday(on: today)
+        XCTAssertEqual(GoalStats.current().dailyTarget(on: today), 7)
+    }
+
+    func testSnapshotTodayRunsLegacyMigrationOnce() {
+        // Altdaten: letzter Eintrag aktiv (vor 10 Tagen), Ziel inzwischen aus, ohne dass das
+        // Abschalten aufgezeichnet wurde → einmalig 0/0 am Folgetag nachtragen.
+        let cal = Calendar.current
+        let today = Date.now
+        let tenDaysAgo = cal.date(byAdding: .day, value: -10, to: today)!
+        var legacy = GoalHistory()
+        legacy.days = [GoalHistory.Entry(day: cal.startOfDay(for: tenDaysAgo), dailyTarget: 5,
+                                         weeklyTarget: 0, metricRaw: GoalMetric.practiced.rawValue)]
+        AppGroup.defaults.saveJSON(legacy, forKey: GoalHistoryKeys.log)
+        GoalHistoryStore.snapshotToday(on: today, calendar: cal)
+        let stats = GoalStats.current(calendar: cal)
+        XCTAssertEqual(stats.dailyTarget(on: cal.date(byAdding: .day, value: -5, to: today)!), 0)
+        XCTAssertTrue(AppGroup.defaults.bool(forKey: GoalHistoryKeys.switchOffMigrated))
     }
 }

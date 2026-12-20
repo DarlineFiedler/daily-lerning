@@ -10,9 +10,11 @@ struct GoalStatsView: View {
     var today: Date = .now
 
     @State private var showSettings = false
-    /// Beim Öffnen einmal aus den Stores geladen (statt bei jeder Body-Auswertung neu
-    /// zu dekodieren); der Screen ist ohnehin nur eine Momentaufnahme. Nach dem Schließen
-    /// der Ziel-Einstellungen wird sie neu geladen (#206).
+    /// Momentaufnahme, beim Öffnen einmal rein lesend aus den Stores geladen (statt bei
+    /// jeder Body-Auswertung neu zu dekodieren). `onAppear` schreibt den heutigen
+    /// Ziel-Snapshot und lädt neu – meist hat Home ihn schon geschrieben, dann ändert sich
+    /// nichts sichtbar (#198). Nach dem Schließen der Ziel-Einstellungen wird ebenfalls
+    /// neu geladen (#206).
     @State private var stats = GoalStats.current()
 
     var body: some View {
@@ -39,6 +41,15 @@ struct GoalStatsView: View {
                         Label(L("goalstats.settings.open"), systemImage: "gearshape")
                     }
                 }
+            }
+            // Heutigen Ziel-Snapshot sicherstellen und erst dann laden: Ohne Rückfall auf das
+            // aktuelle Ziel (#198) stünde heute sonst auf „kein Ziel", falls der Screen ohne
+            // vorheriges Home-Erscheinen geöffnet wird. `GoalStats.current()` bleibt lesend.
+            .onAppear {
+                // Echtes Datum statt des injizierbaren `today` – Previews/Debug-Hooks
+                // sollen keine Snapshots in die echte Historie schreiben oder sie prunen.
+                GoalHistoryStore.snapshotToday()
+                reloadStats()
             }
             // Widget-Antworten beim Vordergrund-Wechsel verbucht (#169) → Momentaufnahme
             // auffrischen, sonst zeigt ein offenes Sheet den alten Tages-/Wochenstand.
