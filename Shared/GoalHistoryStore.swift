@@ -2,7 +2,7 @@ import Foundation
 
 enum GoalHistoryKeys {
     static let log = "goal.history" // JSON-kodierte GoalHistory
-    /// Einmal-Flag: Altdaten-Bereinigung (`closingLegacyGaps`) erledigt (#198).
+    /// Einmal-Flag: Altdaten-Bereinigung (`closingLegacySwitchOff`) erledigt (#198).
     static let switchOffMigrated = "goal.history.switchOffMigrated"
 }
 
@@ -71,9 +71,7 @@ struct GoalHistory: Codable, Equatable {
         if dailyTarget > 0 || weeklyTarget > 0 || hasSameDayEntry || previousWasActive {
             // Alle Einträge desselben Tages ersetzen (Altdaten können Duplikate enthalten),
             // damit `GoalStats` garantiert den neuen Stand sieht.
-            // Einträge nach `day` (Uhr/Zeitzone zurückgestellt) verwerfen: Die jüngste
-            // Nutzeraktion gilt, sonst übernähme ein späterer Alt-Eintrag ab seinem Tag wieder.
-            copy.days.removeAll { calendar.isDate($0.day, inSameDayAs: day) || $0.day > day }
+            copy.days.removeAll { calendar.isDate($0.day, inSameDayAs: day) }
             copy.days.append(Entry(day: day, dailyTarget: dailyTarget,
                                    weeklyTarget: weeklyTarget, metricRaw: metric.rawValue))
         }
@@ -87,35 +85,25 @@ struct GoalHistory: Codable, Equatable {
         days.last { calendar.isDate($0.day, inSameDayAs: date) }
     }
 
-    /// Einmalige Bereinigung von Altdaten (#198). Früher galt ein Eintrag nur für seinen
-    /// eigenen Tag (Tage ohne Eintrag wurden gegen das *aktuelle* Ziel gewertet), und das
-    /// Abschalten wurde nur aufgezeichnet, wenn der Tag schon einen Eintrag hatte. Seit
-    /// Einträge bis zur nächsten Änderung weitergelten, liefe ein aktiver Alt-Eintrag sonst
-    /// über nie aufgezeichnete Pausen hinweg – rückwirkend als „verpasst".
-    ///
-    /// Eine Pause lässt sich in Altdaten nicht von einem Tag ohne Home-Aufruf unterscheiden.
-    /// Daher: Nach jedem aktiven Eintrag gilt sein Ziel über die folgenden Tage *mit*
-    /// Aktivität weiter (dort wurde geübt, ggf. ohne Home-Snapshot – Streaks bleiben so
-    /// erhalten); am ersten Tag ohne Aktivität und ohne Eintrag beginnt eine Pause (0/0).
-    /// Tage in der Zukunft bleiben unberührt.
-    func closingLegacyGaps(activeDays: Set<Date>, on date: Date, calendar: Calendar) -> GoalHistory {
+    /// Einmalige Bereinigung von Altdaten (#198). Früher wurde das Abschalten eines Ziels
+    /// nur aufgezeichnet, wenn der Tag schon einen Eintrag hatte. Seit Einträge bis zur
+    /// nächsten Änderung weitergelten, liefe ein aktiver letzter Eintrag sonst bis heute
+    /// weiter. Bereinigt wird nur bei sicherem Signal: Ist das Ziel aktuell aus (0/0), der
+    /// jüngste Eintrag aber aktiv, wurde es danach abgeschaltet – die Pause beginnt am
+    /// Folgetag des letzten aktiven Eintrags (an aktiven Tagen schrieb Home in der Regel
+    /// einen Eintrag). Andere Lücken in Altdaten lassen sich nicht von Tagen ohne App-Start
+    /// unterscheiden; dort gilt das Ziel bewusst weiter.
+    func closingLegacySwitchOff(dailyTarget: Int, weeklyTarget: Int,
+                                on date: Date, calendar: Calendar) -> GoalHistory {
+        guard dailyTarget == 0, weeklyTarget == 0 else { return self }
         let today = calendar.startOfDay(for: date)
-        let recordedDays = days.map { calendar.startOfDay(for: $0.day) }.sorted()
-        let active = Set(activeDays.map { calendar.startOfDay(for: $0) })
+        guard let last = days.filter({ calendar.startOfDay(for: $0.day) <= today })
+            .max(by: { $0.day < $1.day }),
+            last.dailyTarget > 0 || last.weeklyTarget > 0,
+            let offDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last.day)),
+            offDay <= today else { return self }
         var copy = self
-        for entry in days where entry.dailyTarget > 0 || entry.weeklyTarget > 0 {
-            let start = calendar.startOfDay(for: entry.day)
-            let nextRecorded = recordedDays.first { $0 > start } ?? .distantFuture
-            var day = calendar.date(byAdding: .day, value: 1, to: start)
-            while let current = day, current <= today, current < nextRecorded {
-                if !active.contains(current) {
-                    copy.days.insert(Entry(day: current, dailyTarget: 0, weeklyTarget: 0,
-                                           metricRaw: entry.metricRaw), at: 0)
-                    break
-                }
-                day = calendar.date(byAdding: .day, value: 1, to: current)
-            }
-        }
+        copy.days.append(Entry(day: offDay, dailyTarget: 0, weeklyTarget: 0, metricRaw: last.metricRaw))
         return copy
     }
 
@@ -421,10 +409,8 @@ enum GoalHistoryStore {
         let current = load()
         var updated = current
         if !d.bool(forKey: GoalHistoryKeys.switchOffMigrated) {
-            let activeDays = Set(WeeklyReviewStore.loadActivity().days
-                .filter { !$0.practicedIDs.isEmpty || $0.newlyLearned > 0 }
-                .map(\.day))
-            updated = updated.closingLegacyGaps(activeDays: activeDays, on: date, calendar: calendar)
+            updated = updated.closingLegacySwitchOff(dailyTarget: daily, weeklyTarget: weekly,
+                                                     on: date, calendar: calendar)
             d.set(true, forKey: GoalHistoryKeys.switchOffMigrated)
         }
         updated = updated.recordingSnapshot(dailyTarget: daily, weeklyTarget: weekly,

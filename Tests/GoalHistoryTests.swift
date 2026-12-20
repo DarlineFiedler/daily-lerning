@@ -98,46 +98,35 @@ final class GoalHistoryTests: XCTestCase {
         return h
     }
 
-    func testLegacyGapsBecomePausesAtFirstDayWithoutActivity() {
-        // Altdaten: aktiv am 1. und 2., Ziel 2 am 10., heute = 23. Keine Aktivität danach.
-        let h = legacy([(1, 3), (2, 3), (10, 2)])
-        let migrated = h.closingLegacyGaps(activeDays: [], on: day(2026, 7, 23), calendar: cal)
-        // Pause nach dem 2. (der 1. hat am 2. einen Folgeeintrag) und nach dem 10.
-        XCTAssertEqual(migrated.days.count, 5)
-        XCTAssertEqual(migrated.entry(on: day(2026, 7, 3), calendar: cal)?.dailyTarget, 0)
+    func testLegacySwitchOffStartsDayAfterLastActiveEntry() {
+        // Altdaten: aktiv am 1., Ziel 2 am 10., aktuell aus, heute = 23. → Pause ab 11.
+        let h = legacy([(1, 3), (10, 2)])
+        let migrated = h.closingLegacySwitchOff(dailyTarget: 0, weeklyTarget: 0,
+                                                on: day(2026, 7, 23), calendar: cal)
+        XCTAssertEqual(migrated.days.count, 3)
         XCTAssertEqual(migrated.entry(on: day(2026, 7, 11), calendar: cal)?.dailyTarget, 0)
-        XCTAssertEqual(migrated.entry(on: day(2026, 7, 2), calendar: cal)?.dailyTarget, 3) // unverändert
-    }
-
-    func testLegacyGapsKeepGoalOnDaysWithActivity() {
-        // Am 2. und 3. geübt (ohne Home-Snapshot) → Ziel läuft weiter, Pause erst am 4.
-        let h = legacy([(1, 3), (10, 3)])
-        let practiced: Set<Date> = [day(2026, 7, 2), day(2026, 7, 3)]
-        let migrated = h.closingLegacyGaps(activeDays: practiced, on: day(2026, 7, 23), calendar: cal)
+        // Lücke zwischen 1. und 10. bleibt unberührt – dort gilt das Ziel weiter.
         XCTAssertNil(migrated.entry(on: day(2026, 7, 2), calendar: cal))
-        XCTAssertNil(migrated.entry(on: day(2026, 7, 3), calendar: cal))
-        XCTAssertEqual(migrated.entry(on: day(2026, 7, 4), calendar: cal)?.dailyTarget, 0)
-        // Lückenlos geübt bis zum nächsten Eintrag → keine Pause.
-        let allDays = Set((2 ... 9).map { day(2026, 7, $0) })
-        let full = h.closingLegacyGaps(activeDays: allDays, on: day(2026, 7, 23), calendar: cal)
-        XCTAssertEqual(full.days.filter { $0.day < cal.startOfDay(for: day(2026, 7, 10)) }.count, 1)
     }
 
-    func testLegacyGapsIgnoresFutureAndInactiveEntries() {
-        // Eintrag heute → Folgetag läge in der Zukunft; 0/0-Einträge erzeugen keine Pause.
-        let today = snapshot(GoalHistory(), daily: 5, weekly: 0, on: day(2026, 7, 23))
-        XCTAssertEqual(today.closingLegacyGaps(activeDays: [], on: day(2026, 7, 23), calendar: cal), today)
-        let off = legacy([(5, 0)])
-        XCTAssertEqual(off.closingLegacyGaps(activeDays: [], on: day(2026, 7, 23), calendar: cal), off)
-    }
-
-    func testSnapshotDropsEntriesAfterRecordedDay() {
-        // Uhr zurückgestellt: Abschalten am 9. verwirft den späteren aktiven Eintrag vom 10.
-        var h = snapshot(GoalHistory(), daily: 5, weekly: 0, on: day(2026, 7, 8))
-        h = snapshot(h, daily: 5, weekly: 0, on: day(2026, 7, 10))
-        h = snapshot(h, daily: 0, weekly: 0, on: day(2026, 7, 9))
-        XCTAssertNil(h.entry(on: day(2026, 7, 10), calendar: cal))
-        XCTAssertEqual(h.entry(on: day(2026, 7, 9), calendar: cal)?.dailyTarget, 0)
+    func testLegacySwitchOffNeedsSafeSignal() {
+        let h = legacy([(10, 2)])
+        // Ziel aktuell aktiv → keine Bereinigung.
+        XCTAssertEqual(h.closingLegacySwitchOff(dailyTarget: 2, weeklyTarget: 0,
+                                                on: day(2026, 7, 23), calendar: cal), h)
+        XCTAssertEqual(h.closingLegacySwitchOff(dailyTarget: 0, weeklyTarget: 4,
+                                                on: day(2026, 7, 23), calendar: cal), h)
+        // Letzter Eintrag schon aus → nichts zu tun.
+        let off = legacy([(1, 3), (5, 0)])
+        XCTAssertEqual(off.closingLegacySwitchOff(dailyTarget: 0, weeklyTarget: 0,
+                                                  on: day(2026, 7, 23), calendar: cal), off)
+        // Letzter Eintrag ist heute → Folgetag läge in der Zukunft.
+        let today = legacy([(23, 5)])
+        XCTAssertEqual(today.closingLegacySwitchOff(dailyTarget: 0, weeklyTarget: 0,
+                                                    on: day(2026, 7, 23), calendar: cal), today)
+        XCTAssertEqual(GoalHistory().closingLegacySwitchOff(dailyTarget: 0, weeklyTarget: 0,
+                                                            on: day(2026, 7, 23), calendar: cal),
+                       GoalHistory())
     }
 
     func testEntryMatchesCalendarDayAndPrefersNewestDuplicate() {
