@@ -68,6 +68,23 @@ final class DailyHangulUITests: XCTestCase {
                       "Element '\(id)' sollte sichtbar sein.", file: file, line: line)
     }
 
+    /// Wartet, bis ein Element verschwunden ist (z. B. eine gelöschte Zeile).
+    private func assertDisappears(_ element: XCUIElement, _ message: String,
+                                  file: StaticString = #filePath, line: UInt = #line) {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: timeout), .completed, message, file: file, line: line)
+    }
+
+    /// Ersetzt den Inhalt eines Textfelds: Feld antippen, vorhandenen Text löschen, neuen tippen.
+    private func replaceText(in field: XCUIElement, with text: String) {
+        field.tap()
+        let current = field.value as? String ?? ""
+        if !current.isEmpty {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        }
+        field.typeText(text)
+    }
+
     /// App startet und zeigt das Garten-Gerüst (kein Crash, bediente Navigation).
     func testAppLaunchesWithGardenShell() {
         let app = launch(["-uiTestSeed"])
@@ -108,5 +125,58 @@ final class DailyHangulUITests: XCTestCase {
     func testFactoryResetReturnsToOnboarding() {
         let app = launch(["-uiTestSeed", "-uiTestReset"])
         assertExists(app, "screen.onboarding")
+    }
+
+    /// Wichtigster Datenpfad (#184): Vokabel im Beet anlegen → erscheint in der Liste,
+    /// bearbeiten → geänderte Bedeutung sichtbar, löschen → verschwunden.
+    func testVocabCreateEditDelete() {
+        let app = launch(["-uiTestSeed"])
+        // Pro Lauf eindeutig: Seed-Daten überleben ggf. frühere Läufe auf demselben Simulator
+        // (App-Group-Daten bleiben bei Deinstallation erhalten). So weder Kollision mit einer
+        // Altzeile noch Dubletten-Dialog.
+        let word = "테스트\(Int.random(in: 1000 ... 9999))"
+        let rowID = "vocabRow.\(word)"
+
+        tapButton(app, "bed.Verben", until: "screen.groupDetail")
+
+        // Anlegen
+        tapButton(app, "groupDetail.addVocab", until: "screen.vocabEdit")
+        replaceText(in: app.textFields["vocabEdit.word"], with: word)
+        replaceText(in: app.textFields["vocabEdit.meaning"], with: "Testbedeutung")
+        tapButton(app, "vocabEdit.save", until: rowID)
+        let row = element(app, rowID)
+        XCTAssertTrue(row.staticTexts["Testbedeutung"].waitForExistence(timeout: timeout),
+                      "Die neue Vokabel sollte mit ihrer Bedeutung in der Liste stehen.")
+
+        // Bearbeiten
+        row.staticTexts[word].tap()
+        assertExists(app, "screen.vocabEdit")
+        replaceText(in: app.textFields["vocabEdit.meaning"], with: "Geändert")
+        app.buttons["vocabEdit.save"].tap()
+        XCTAssertTrue(row.staticTexts["Geändert"].waitForExistence(timeout: timeout),
+                      "Die geänderte Bedeutung sollte in der Liste sichtbar sein.")
+        XCTAssertFalse(row.staticTexts["Testbedeutung"].exists,
+                       "Die alte Bedeutung sollte nach dem Bearbeiten verschwunden sein.")
+
+        // Löschen (Kontextmenü → Bestätigung). Erst warten, bis das Editor-Sheet ganz zu ist –
+        // ein Long-Press während der Schließ-Animation öffnet das Kontextmenü sonst nicht.
+        assertDisappears(element(app, "screen.vocabEdit"), "Der Editor sollte nach dem Speichern schließen.")
+        let deleteItem = app.buttons["vocabMenu.delete"]
+        for attempt in 1 ... 3 where !deleteItem.exists {
+            XCTContext.runActivity(named: "Long-Press \(attempt) auf die Zeile") { _ in
+                row.staticTexts[word].press(forDuration: 1.2)
+            }
+            _ = deleteItem.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(deleteItem.exists, "Kontextmenü sollte „Löschen“ anbieten.")
+        deleteItem.tap()
+        // Der Bestätigungs-Button taucht im Baum doppelt auf (Dialog + Popover-Fallback) –
+        // den bedienbaren nehmen.
+        let confirms = app.buttons.matching(identifier: "vocab.deleteConfirm")
+        XCTAssertTrue(confirms.firstMatch.waitForExistence(timeout: timeout),
+                      "Löschen sollte eine Bestätigung verlangen.")
+        let confirm = confirms.allElementsBoundByIndex.first(where: \.isHittable) ?? confirms.firstMatch
+        confirm.tap()
+        assertDisappears(row, "Die gelöschte Vokabel sollte aus der Liste verschwinden.")
     }
 }

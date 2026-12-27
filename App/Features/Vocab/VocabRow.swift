@@ -73,6 +73,7 @@ struct VocabRow: View {
         // bleiben Widget-Button & Co. eigenständig für VoiceOver erreichbar.
         .accessibilityElement(children: isSelecting ? .combine : .contain)
         .accessibilityAddTraits(isSelecting && isSelected ? .isSelected : [])
+        .accessibilityIdentifier("vocabRow.\(vocab.word)")
     }
 
     private func toggleWidget() {
