@@ -18,7 +18,9 @@ struct PracticeConfigView: View {
     @State private var meaningLanguage: String?
     @State private var bossMode = false
     @State private var examMode = false
-    @State private var startSession = false
+    /// Beim Tipp auf „Start" einmalig gebaute Runde (Issue #208) – nicht im
+    /// Destination-Builder, der bei jeder Body-Auswertung neu läuft.
+    @State private var launch: PracticeLaunch?
 
     @State private var presets: [PracticePreset] = []
     @State private var showingSavePreset = false
@@ -102,7 +104,7 @@ struct PracticeConfigView: View {
 
     var body: some View {
         // `pool` einmal je Body-Pass auswerten (Start-Sperre, Preset-Sperre,
-        // Wortanzahl und Session-Aufbau lesen es sonst mehrfach neu).
+        // Wortanzahl und Start-Button lesen es sonst mehrfach neu).
         let pool = pool
         return NavigationStack {
             ScrollView {
@@ -143,40 +145,19 @@ struct PracticeConfigView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { startBar(pool: pool) }
-            .navigationDestination(isPresented: $startSession) {
-                if examMode {
+            .navigationDestination(item: $launch) { launch in
+                switch launch {
+                case let .exam(session, level):
                     // Prüfungssimulation: reguläre Engine, aber mit Countdown und
                     // Prüfungs-Auswertung. Zählt normal in SRS/XP/Streak.
-                    ExamContainerView(
-                        session: PracticeSession(
-                            vocabs: pool,
-                            distractorPool: resolvedGroups.flatMap(\.vocabs),
-                            config: config,
-                            context: context
-                        ),
-                        level: examLevel,
-                        onClose: { dismiss() }
-                    )
-                } else if bossMode {
+                    ExamContainerView(session: session, level: level, onClose: { dismiss() })
+                case let .boss(session):
                     // Endgegner-Modus: eigenständiger, von den Lern-Statistiken getrennter
                     // Kampf-Fluss (Folge zu #89) statt einer regulären Übungsrunde.
-                    BossBattleContainerView(
-                        session: BossSession(
-                            vocabs: pool,
-                            distractorPool: resolvedGroups.flatMap(\.vocabs),
-                            config: config,
-                            context: context
-                        ),
-                        onClose: { dismiss() }
-                    )
-                } else {
+                    BossBattleContainerView(session: session, onClose: { dismiss() })
+                case let .practice(session):
                     PracticeContainerView(
-                        session: PracticeSession(
-                            vocabs: pool,
-                            distractorPool: resolvedGroups.flatMap(\.vocabs),
-                            config: config,
-                            context: context
-                        ),
+                        session: session,
                         onClose: { dismiss() },
                         // Gruppen-Fluss läuft in der Navigation weiter; ein Live-Activity-Tap
                         // bringt die App in den Vordergrund (nicht wieder-präsentierbar).
@@ -381,9 +362,19 @@ struct PracticeConfigView: View {
         }
     }
 
+    private func start(pool: [Vocab]) {
+        launch = .make(
+            vocabs: pool,
+            distractorPool: resolvedGroups.flatMap(\.vocabs),
+            config: config,
+            examLevel: examLevel,
+            context: context
+        )
+    }
+
     private func startBar(pool: [Vocab]) -> some View {
         VStack(spacing: 6) {
-            Button { startSession = true } label: {
+            Button { start(pool: pool) } label: {
                 Text(L("practice.config.start"))
             }
             .buttonStyle(.primary)
