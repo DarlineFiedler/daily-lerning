@@ -14,7 +14,7 @@ struct ActivityHeatmapView: View {
     private let cellSpacing: CGFloat = 3
 
     private var counts: [Date: Int] {
-        WeeklyReviewStore.dailyPracticed(days: days, asOf: asOf)
+        WeeklyReviewStore.dailyPracticed(days: days, asOf: asOf, calendar: calendar)
     }
 
     var body: some View {
