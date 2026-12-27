@@ -31,6 +31,8 @@ struct GardenHomeView: View {
     @AppStorage(GoalKeys.metric, store: AppGroup.defaults) private var goalMetricRaw = GoalMetric.practiced.rawValue
     @AppStorage(GoalKeys.weekly, store: AppGroup.defaults) private var weeklyGoal = GoalOptions.defaultWeekly
     @AppStorage(GoalKeys.daily, store: AppGroup.defaults) private var dailyGoal = GoalOptions.defaultDaily
+    /// Tagesportion (#258): 0 = alle. Beobachtet, damit die Karte sofort auf Änderungen reagiert.
+    @AppStorage(DailyPortion.key, store: AppGroup.defaults) private var portionRaw = DailyPortion.defaultSize
 
     private var activeVocabs: [Vocab] { vocabs.filter { $0.group?.isArchived != true } }
     private var activeGroups: [VocabGroup] { groups.filter { !$0.isArchived } }
@@ -237,46 +239,9 @@ struct GardenHomeView: View {
 
     // MARK: - „Heute gießen"
 
-    @ViewBuilder
     private var waterCard: some View {
-        let due = DailyPlan.openWordCount(from: activeVocabs)
-        Button { if due > 0 { showReview = true } } label: {
-            HStack(spacing: 14) {
-                Text("\(due)")
-                    .font(.appDisplay(18))
-                    .foregroundStyle(Color(hex: "#F2E9D8"))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .frame(width: 44, height: 44)
-                    .background(due > 0 ? Theme.leaf : Theme.inkFaint, in: Circle())
-                    // Feste Badge-Größe: Zahl im Kreis halten statt ihn zu sprengen.
-                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(due > 0 ? L("garden.water.title") : L("garden.water.none.title"))
-                        .font(.appHeadline)
-                        .foregroundStyle(Theme.ink)
-                    Text(due > 0
-                         ? L("garden.water.subtitle", due, estimatedMinutes(due))
-                         : L("garden.water.none.subtitle"))
-                        .font(.appMono(13))
-                        .foregroundStyle(Theme.inkSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                Spacer(minLength: 4)
-                if due > 0 {
-                    Text("→")
-                        .font(.appDisplay(22, weight: .regular))
-                        .foregroundStyle(Theme.vermillion)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .paperCard(padding: 14)
-        }
-        .buttonStyle(.plain)
-        .disabled(due == 0)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(due > 0 ? L("home.today.a11y.hint") : "")
+        let portion = DailyPlan.portion(from: activeVocabs, size: DailyPortion.size(from: portionRaw))
+        return WaterCard(content: WaterCardContent(portion: portion)) { showReview = true }
     }
 
     // MARK: - Gartenkarte (Beete)
@@ -486,8 +451,6 @@ struct GardenHomeView: View {
             Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: locale.calendar)
                 .weekday(.wide).day().month(.abbreviated))
     }
-
-    private func estimatedMinutes(_ due: Int) -> Int { max(1, Int(ceil(Double(due) * 0.5))) }
 
     /// Ein Beet liegt „brach", wenn es Wörter hat, nicht komplett gelernt ist und
     /// seit ≥7 Tagen nicht geübt wurde.

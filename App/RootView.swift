@@ -207,12 +207,15 @@ private struct GardenTabBarContainer: View {
     // die Reihenfolge belanglos. Der Archiv-Filter bleibt in Swift (die `group`-
     // Traversierung im `#Predicate` ist heikel, siehe [[AppContentRefresh]]).
     @Query(filter: Vocab.notNewPredicate) private var vocabs: [Vocab]
+    /// Beobachtet, damit der Zähler sofort auf eine geänderte Tagesportion reagiert (#258).
+    @AppStorage(DailyPortion.key, store: AppGroup.defaults) private var portionRaw = DailyPortion.defaultSize
     let selection: GardenTab
     let onSelect: (GardenTab) -> Void
     let onPractice: () -> Void
 
     private var dueCount: Int {
-        DailyPlan.openWordCount(from: vocabs.filter { $0.group?.isArchived != true })
+        DailyPlan.openWordCount(from: vocabs.filter { $0.group?.isArchived != true },
+                                portionSize: DailyPortion.size(from: portionRaw))
     }
 
     var body: some View {

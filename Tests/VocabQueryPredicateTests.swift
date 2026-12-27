@@ -84,9 +84,9 @@ final class VocabQueryPredicateTests: XCTestCase {
         let nonNewActive = active.filter { $0.status != .new } // nach der Optimierung
 
         let now = Self.referenceNow
-        XCTAssertEqual(DailyPlan.openWordCount(from: active, now: now),
-                       DailyPlan.openWordCount(from: nonNewActive, now: now))
+        XCTAssertEqual(DailyPlan.openWordCount(from: active, portionSize: nil, now: now),
+                       DailyPlan.openWordCount(from: nonNewActive, portionSize: nil, now: now))
         // Sanity: lernend + fast + gelernt offen, "heute" erledigt, "neu" zählt nicht → 3.
-        XCTAssertEqual(DailyPlan.openWordCount(from: active, now: now), 3)
+        XCTAssertEqual(DailyPlan.openWordCount(from: active, portionSize: nil, now: now), 3)
     }
 }

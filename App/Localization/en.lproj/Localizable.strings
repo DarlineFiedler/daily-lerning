@@ -352,8 +352,10 @@
 "settings.reminder.enable" = "Daily reminder";
 "settings.reminder.time" = "Time";
 "settings.reminder.hint" = "Get a daily nudge to practice.";
-"settings.badge.enable" = "Due words on app icon";
-"settings.badge.hint" = "Shows the number of words due today as a badge on the app icon.";
+"settings.badge.enable" = "Daily portion on app icon";
+"settings.badge.hint" = "Shows the open words of your daily portion as a badge on the app icon.";
+"settings.portion.hint" = "The home screen only offers this many words per day — then you are done.";
+"settings.portion.title" = "Daily portion";
 "settings.goal.section" = "Your goal";
 "settings.goal.metric" = "Goal type";
 "settings.goal.metric.practiced" = "Words practiced";
@@ -581,16 +583,17 @@
 "garden.beds.count" = "BEDS · %d";
 "garden.streak.days" = "DAYS";
 "garden.water.title" = "Water today";
-"garden.water.subtitle" = "%d words due · ~%d min";
 "garden.water.none.title" = "Garden watered";
 "garden.water.none.subtitle" = "Nothing due — come back tomorrow.";
+"garden.water.done.bonus" = "Bonus: %d more?";
+"garden.water.done.title" = "Done for today";
 "garden.fallow" = "fallow";
 "garden.fallow.note" = "%1$@ has been waiting %2$d days for water!";
 "garden.learned.count" = "%1$d / %2$d";
 "garden.learned.label" = "learned";
 "garden.empty.title" = "Your garden is still empty.";
 "garden.empty.cta" = "Plant your first bed";
-"practice.fab.due" = "%d due";
+"practice.fab.due" = "%d left";
 "practice.fab.none" = "practice";
 "practice.understood" = "Understood — next";
 

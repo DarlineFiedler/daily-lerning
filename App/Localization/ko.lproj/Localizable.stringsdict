@@ -72,5 +72,19 @@
 			<string>단어 %d개 연습</string>
 		</dict>
 	</dict>
+	<key>garden.water.subtitle</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>오늘: %1$#@words@ · 약 %2$d분</string>
+		<key>words</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d개</string>
+		</dict>
+	</dict>
 </dict>
 </plist>
