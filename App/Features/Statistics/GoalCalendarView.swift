@@ -40,6 +40,7 @@ struct GoalCalendarView: View {
             Button { shiftMonth(-1) } label: {
                 Image(systemName: "chevron.left").font(.appHeadline)
             }
+            .disabled(!canGoBack)
             .accessibilityLabel(L("streak.calendar.prev"))
             Spacer()
             Text(monthTitle)
@@ -237,6 +238,18 @@ struct GoalCalendarView: View {
         let currentMonth = calendar.dateInterval(of: .month, for: today)?.start
         guard let displayed, let currentMonth else { return false }
         return displayed < currentMonth
+    }
+
+    /// Zurückblättern nur bis zum Monat des ersten Ziel-Snapshots – davor galt nie ein
+    /// Ziel, die Monate wären leer (#198). Ohne Historie bleibt der aktuelle Monat.
+    private var canGoBack: Bool {
+        let displayed = calendar.dateInterval(of: .month, for: monthAnchor)?.start
+        // Wochenbeginn statt Tag: Ein Wochenziel gilt für die ganze Woche, deren Anfang im
+        // Vormonat liegen kann.
+        let firstDay = stats.firstTrackedDay.map { calendar.startOfWeek(for: $0) } ?? today
+        let firstMonth = calendar.dateInterval(of: .month, for: firstDay)?.start
+        guard let displayed, let firstMonth else { return false }
+        return displayed > firstMonth
     }
 
     private func shiftMonth(_ value: Int) {
