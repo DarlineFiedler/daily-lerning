@@ -70,7 +70,8 @@ enum DailyPlan {
     }
 
     /// Berechnet die heutige Portion. Heute schon bearbeitete Wörter im Lernprozess
-    /// (egal über welchen Weg geübt) zählen auf die Portion an; offen bleibt
+    /// (egal über welchen Weg geübt – auch heute erstmals gelernte, bewusst so entschieden:
+    /// „Gegossen ist gegossen") zählen auf die Portion an; offen bleibt
     /// `size − erledigt`, höchstens so viele wie heute überhaupt offen sind.
     /// Reihenfolge: erst „Am Lernen"/„Fast gelernt", dann „Gelernt" – jeweils das am
     /// längsten nicht geübte Wort zuerst. `size == nil` = alle heute offenen Wörter.
@@ -101,14 +102,17 @@ enum DailyPlan {
         partition.inProgress.isEmpty && partition.learned.isEmpty ? .none : .allDone
     }
 
-    /// Nie geübte Wörter zuerst, danach aufsteigend nach letzter Übung. Stabil, damit
-    /// gleich alte Wörter ihre Ausgangsreihenfolge behalten.
+    /// Nie geübte Wörter zuerst, danach aufsteigend nach letzter Übung. Bei Gleichstand
+    /// entscheiden Anlagedatum und ID – unabhängig von der Reihenfolge der Eingabe, damit
+    /// Home-Karte und Runde (unterschiedlich sortierte Queries) dieselbe Portion wählen.
     private static func longestUnpracticedFirst(_ vocabs: [Vocab]) -> [Vocab] {
-        vocabs.enumerated().sorted { lhs, rhs in
-            let left = lhs.element.lastPracticedAt ?? .distantPast
-            let right = rhs.element.lastPracticedAt ?? .distantPast
-            return left == right ? lhs.offset < rhs.offset : left < right
-        }.map(\.element)
+        vocabs.sorted { lhs, rhs in
+            let left = lhs.lastPracticedAt ?? .distantPast
+            let right = rhs.lastPracticedAt ?? .distantPast
+            if left != right { return left < right }
+            if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
     }
 
     /// Die tagesbasierte Aufteilung aller Vokabeln – gemeinsame Grundlage von
@@ -156,9 +160,17 @@ enum DailyPortion {
     static let options: [Int?] = [5, 10, 20, nil]
 
     /// Gespeicherter Rohwert → Portionsgröße. `0` (oder negativ) bedeutet „alle" (`nil`),
-    /// da `@AppStorage` kein optionales Int kennt.
+    /// da `@AppStorage` kein optionales Int kennt. Werte außerhalb der Optionen rasten auf
+    /// die nächstgelegene Option ein, damit Einstellung und Verhalten nie auseinanderlaufen.
     static func size(from raw: Int) -> Int? {
-        raw > 0 ? raw : nil
+        guard raw > 0 else { return nil }
+        let sizes = options.compactMap { $0 }
+        return sizes.min { abs($0 - raw) < abs($1 - raw) } ?? defaultSize
+    }
+
+    /// Rohwert, wie ihn die Auswahl anzeigt (eingerastet auf eine Option).
+    static func normalizedRaw(_ raw: Int) -> Int {
+        Self.raw(from: size(from: raw))
     }
 
     /// Rohwert für `@AppStorage` – `0` = alle.

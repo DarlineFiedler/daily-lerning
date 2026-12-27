@@ -352,7 +352,7 @@
 "settings.reminder.enable" = "Tägliche Erinnerung";
 "settings.reminder.time" = "Uhrzeit";
 "settings.reminder.hint" = "Erhalte täglich eine Erinnerung zum Üben.";
-"settings.badge.enable" = "Fällige Wörter aufs App-Icon";
+"settings.badge.enable" = "Offene Tagesportion aufs App-Icon";
 "settings.badge.hint" = "Zeigt die noch offenen Wörter deiner Tagesportion als Badge am App-Icon.";
 "settings.portion.hint" = "Die Startseite bietet pro Tag nur so viele Wörter an – danach bist du fertig.";
 "settings.portion.title" = "Tagesportion";
@@ -583,7 +583,6 @@
 "garden.beds.count" = "BEETE · %d";
 "garden.streak.days" = "TAGE";
 "garden.water.title" = "Heute gießen";
-"garden.water.subtitle" = "Heute: %d Wörter · ca. %d Min";
 "garden.water.none.title" = "Garten gegossen";
 "garden.water.none.subtitle" = "Nichts fällig — komm morgen wieder.";
 "garden.water.done.bonus" = "Bonus: noch %d?";
@@ -594,7 +593,7 @@
 "garden.learned.label" = "gelernt";
 "garden.empty.title" = "Dein Garten ist noch leer.";
 "garden.empty.cta" = "Erstes Beet anlegen";
-"practice.fab.due" = "%d fällig";
+"practice.fab.due" = "%d offen";
 "practice.fab.none" = "üben";
 "practice.understood" = "Verstanden — weiter";
 

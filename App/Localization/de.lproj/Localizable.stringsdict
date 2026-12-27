@@ -82,5 +82,21 @@
 			<string>%d Wörter geübt</string>
 		</dict>
 	</dict>
+	<key>garden.water.subtitle</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Heute: %1$#@words@ · ca. %2$d Min</string>
+		<key>words</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d Wort</string>
+			<key>other</key>
+			<string>%d Wörter</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

@@ -224,7 +224,8 @@ struct SettingsView: View {
                 Text(L("settings.portion.title")).font(.appBody).foregroundStyle(Theme.ink)
                 PaperSegmented(options: DailyPortion.options.map(DailyPortion.raw(from:)),
                                title: { $0 > 0 ? "\($0)" : L("practice.count.all") },
-                               selection: Binding(get: { max(0, portionRaw) }, set: { portionRaw = $0 }))
+                               selection: Binding(get: { DailyPortion.normalizedRaw(portionRaw) },
+                                                  set: { portionRaw = $0 }))
                     .accessibilityIdentifier("settings.portion")
             }
             hairline

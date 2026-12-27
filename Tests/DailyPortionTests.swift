@@ -98,6 +98,13 @@ final class DailyPortionTests: XCTestCase {
         XCTAssertEqual(portion.words.map(\.word), ["almostNever", "learningOld", "learningRecent", "learnedOld"])
     }
 
+    func testTieBreakIndependentOfInputOrder() {
+        let vocabs = (0 ..< 12).map { word(.learning, name: "w\($0)") }
+        let forward = DailyPlan.portion(from: vocabs, size: 5, now: now).words.map(\.id)
+        let backward = DailyPlan.portion(from: vocabs.reversed(), size: 5, now: now).words.map(\.id)
+        XCTAssertEqual(forward, backward)
+    }
+
     // MARK: - Badge / Zähler
 
     func testOpenWordCountRespectsPortion() {
@@ -124,6 +131,12 @@ final class DailyPortionTests: XCTestCase {
         XCTAssertNil(DailyPortion.size(from: 0))
         XCTAssertNil(DailyPortion.size(from: -3))
         XCTAssertEqual(DailyPortion.size(from: 5), 5)
+        // Werte außerhalb der Optionen rasten auf die nächste Option ein.
+        XCTAssertEqual(DailyPortion.size(from: 1), 5)
+        XCTAssertEqual(DailyPortion.size(from: 14), 10)
+        XCTAssertEqual(DailyPortion.size(from: 99), 20)
+        XCTAssertEqual(DailyPortion.normalizedRaw(-1), 0)
+        XCTAssertEqual(DailyPortion.normalizedRaw(16), 20)
         XCTAssertEqual(DailyPortion.raw(from: nil), 0)
         XCTAssertEqual(DailyPortion.raw(from: 10), 10)
         XCTAssertEqual(DailyPortion.options.map(DailyPortion.raw(from:)), [5, 10, 20, 0])
@@ -136,6 +149,11 @@ final class DailyPortionTests: XCTestCase {
         XCTAssertEqual(open.badge, "10")
         XCTAssertTrue(open.isTappable)
         XCTAssertEqual(open.subtitle, L("garden.water.subtitle", 10, 5))
+        // Plural (stringsdict): nie „1 Wörter" / „1 words".
+        let single = L("garden.water.subtitle", 1, 1)
+        XCTAssertTrue(single.contains("1"))
+        XCTAssertFalse(single.contains("1 Wörter") || single.contains("1 words"))
+        XCTAssertFalse(single.contains("%"))
 
         let done = WaterCardContent(portion: DailyPlan.portion(
             from: words(10, .learning, daysAgo: 0) + words(4, .learning, daysAgo: 1), size: 10, now: now
