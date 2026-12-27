@@ -39,8 +39,8 @@ struct PracticeItem: Identifiable {
     let direction: ResolvedDirection
     /// Für Multiple Choice: 4 gemischte Optionen (inkl. richtiger Antwort).
     let choices: [Vocab]
-    /// Andere Wörter mit gleicher Bedeutung (nur bei Richtung Bedeutung→Wort befüllt, sonst
-    /// leer). Erlaubt im Schreib-Modus die „fast richtig"-Erkennung, wenn statt des gefragten
+    /// Andere Wörter mit gleicher Bedeutung (nur bei Schreib-Karten mit Richtung
+    /// Bedeutung→Wort befüllt, sonst leer – nur `WritingView` liest sie). Erlaubt im Schreib-Modus die „fast richtig"-Erkennung, wenn statt des gefragten
     /// Worts ein anderes Wort mit derselben Bedeutung getippt wird (siehe [[AnswerChecker]]).
     let synonymWords: [String]
     /// Der gesamte Wortschatz als Wort/Bedeutung-Paare (nur befüllt, wenn die Session
@@ -430,6 +430,9 @@ final class PracticeSession {
                                   byGroup: Dictionary(grouping: remaining) { $0.group?.id })
         // Bedeutungssprache der Session – steuert Frage/Antwort/Optionen (Issue #29).
         let meaningLanguage = config.meaningLanguage
+        // Synonym-Index: erst bei der ersten Schreib-Karte Bedeutung→Wort aufgebaut, dann
+        // für alle weiteren wiederverwendet (statt je Karte den ganzen Pool zu vergleichen).
+        var synonymIndex: SynonymIndex?
         // Verwechslungs-Nachschlage: der volle Wortschatz (vom Aufrufer geladen, siehe
         // `loadConfusionPool`; außerhalb des Schreib-Modus leer). Die Liste hängt weiter unten
         // NUR an tatsächlichen Schreib-Karten – Nicht-Schreib-Karten tragen sie nicht mit.
@@ -449,19 +452,17 @@ final class PracticeSession {
                 for: vocab, sessionVocabs: vocabs, pool: pool,
                 direction: direction, meaningLanguage: meaningLanguage
             )
-            // „Fast richtig"-Synonyme: nur wenn das Wort selbst die gesuchte Antwort ist
-            // (Bedeutung→Wort). Sammelt die Wörter aller anderen Karten mit gleicher
-            // Bedeutung – so zählt eine inhaltlich richtige, aber andere Übersetzung nicht
-            // stumpf als „falsch".
-            let vocabMeaning = vocab.meaning(forLanguage: meaningLanguage)
-            let synonymWords: [String] = direction == .meaningToWord
-                ? (vocabs + remaining).compactMap { other in
-                    other.id != vocab.id
-                        && AnswerChecker.isCorrect(typed: other.meaning(forLanguage: meaningLanguage),
-                                                   expected: vocabMeaning)
-                        ? other.word : nil
-                }
-                : []
+            // „Fast richtig"-Synonyme: nur für Schreib-Karten, bei denen das Wort selbst die
+            // gesuchte Antwort ist (Bedeutung→Wort) – nur `WritingView` liest sie. Sammelt
+            // die Wörter aller anderen Karten mit gleicher Bedeutung – so zählt eine
+            // inhaltlich richtige, aber andere Übersetzung nicht stumpf als „falsch".
+            var synonymWords: [String] = []
+            if mode == .writing, direction == .meaningToWord {
+                let index = synonymIndex
+                    ?? SynonymIndex(candidates: vocabs + remaining, meaningLanguage: meaningLanguage)
+                synonymIndex = index
+                synonymWords = index.synonyms(of: vocab, meaningLanguage: meaningLanguage)
+            }
             return PracticeItem(vocab: vocab, mode: mode, direction: direction,
                                 choices: choices, synonymWords: synonymWords,
                                 confusables: mode == .writing ? confusionPool : [],
