@@ -353,7 +353,9 @@
 "settings.reminder.time" = "시간";
 "settings.reminder.hint" = "매일 학습 알림을 받아요.";
 "settings.badge.enable" = "앱 아이콘에 복습할 단어 수";
-"settings.badge.hint" = "오늘 학습할 단어 수를 앱 아이콘 배지로 표시해요.";
+"settings.badge.hint" = "하루 분량 중 남은 단어 수를 앱 아이콘 배지로 보여줘요.";
+"settings.portion.hint" = "홈 화면에는 하루에 이만큼의 단어만 나와요. 그러면 오늘은 끝이에요.";
+"settings.portion.title" = "하루 분량";
 "settings.goal.section" = "나의 목표";
 "settings.goal.metric" = "목표 유형";
 "settings.goal.metric.practiced" = "학습한 단어";
@@ -581,9 +583,11 @@
 "garden.beds.count" = "화단 · %d";
 "garden.streak.days" = "일";
 "garden.water.title" = "오늘 물주기";
-"garden.water.subtitle" = "%d개 복습 · 약 %d분";
+"garden.water.subtitle" = "오늘: %d개 · 약 %d분";
 "garden.water.none.title" = "정원에 물을 다 줬어요";
 "garden.water.none.subtitle" = "복습할 단어가 없어요 — 내일 다시 오세요.";
+"garden.water.done.bonus" = "보너스: %d개 더?";
+"garden.water.done.title" = "오늘은 끝!";
 "garden.fallow" = "휴경";
 "garden.fallow.note" = "%1$@ 화단이 %2$d일째 물을 기다리고 있어요!";
 "garden.learned.count" = "%1$d / %2$d";

@@ -60,6 +60,9 @@ struct SettingsView: View {
 
     @AppStorage(BadgeKeys.enabled, store: AppGroup.defaults)
     private var badgeEnabled = false
+    /// Tagesportion (#258): 0 = alle.
+    @AppStorage(DailyPortion.key, store: AppGroup.defaults)
+    private var portionRaw = DailyPortion.defaultSize
 
     /// Steuert den Bestätigungsdialog für „Alles zurücksetzen".
     @State private var showResetConfirm = false
@@ -171,6 +174,8 @@ struct SettingsView: View {
                 NotificationScheduler.cancel()
             }
         }
+        // Badge zählt nur die offene Tagesportion → bei Änderung neu berechnen.
+        .onChange(of: portionRaw) { BadgeUpdater.refresh(context: context) }
         .onChange(of: reminderHour) { rescheduleReminder() }
         .onChange(of: reminderMinute) { rescheduleReminder() }
         .onChange(of: badgeEnabled) { _, enabled in
@@ -214,7 +219,15 @@ struct SettingsView: View {
 
     private var reminderCard: some View {
         card(L("settings.reminder.section"),
-             note: L("settings.reminder.hint") + " " + L("settings.badge.hint")) {
+             note: L("settings.portion.hint") + " " + L("settings.reminder.hint") + " " + L("settings.badge.hint")) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                Text(L("settings.portion.title")).font(.appBody).foregroundStyle(Theme.ink)
+                PaperSegmented(options: DailyPortion.options.map(DailyPortion.raw(from:)),
+                               title: { $0 > 0 ? "\($0)" : L("practice.count.all") },
+                               selection: Binding(get: { max(0, portionRaw) }, set: { portionRaw = $0 }))
+                    .accessibilityIdentifier("settings.portion")
+            }
+            hairline
             Toggle(isOn: $reminderEnabled) {
                 Text(L("settings.reminder.enable")).font(.appBody).foregroundStyle(Theme.ink)
             }

@@ -31,11 +31,16 @@ struct ReviewSessionView: View {
     /// Gecacht statt pro Render über alle Vokabeln berechnet; in `loadSelection` gefüllt.
     @State private var availableMeaningLanguages: [String] = []
 
-    /// Heute noch offene Wörter (lernen bzw. wiederholen) – gleiche Logik wie die Home-Karte.
-    /// Archivierte Gruppen filtert `DailyPlan` selbst heraus (#197). Der Distraktor-Pool bleibt
-    /// bewusst der ganze Wortschatz: Er liefert auch die Synonym-Erkennung und füllt
-    /// Multiple-Choice-Optionen, wenn nur wenige aktive Wörter existieren.
-    private var dueVocabs: [Vocab] { DailyPlan.today(from: allVocabs).words }
+    /// Heute noch offene Wörter der Tagesportion (#258) – gleiche Logik wie die Home-Karte.
+    /// Ist die Portion schon erfüllt, wird die nächste Portion als freiwillige Bonusrunde
+    /// angeboten – egal ob über die Home-Karte oder den Deep-Link geöffnet. Archivierte Gruppen filtert `DailyPlan` selbst
+    /// heraus (#197). Der Distraktor-Pool bleibt bewusst der ganze Wortschatz: Er liefert
+    /// auch die Synonym-Erkennung und füllt Multiple-Choice-Optionen, wenn nur wenige
+    /// aktive Wörter existieren.
+    private var dueVocabs: [Vocab] {
+        let portion = DailyPlan.portion(from: allVocabs, size: DailyPortion.current)
+        return portion.words.isEmpty ? portion.bonusWords : portion.words
+    }
 
     /// So viele Wörter werden diesen Durchgang tatsächlich abgefragt (Begrenzung
     /// berücksichtigt). Die übrigen bleiben für heute offen und tauchen beim
@@ -51,7 +56,7 @@ struct ReviewSessionView: View {
                     PracticeContainerView(session: session, onClose: { dismiss() },
                                           sessionStore: sessionStore, resumable: true)
                 } else {
-                    // `dueVocabs` baut auf der teuren `DailyPlan.today`-Partition auf.
+                    // `dueVocabs` baut auf der teuren `DailyPlan.portion`-Partition auf.
                     // Nur hier (ohne aktive Session) einmal auswerten – während einer
                     // laufenden Runde würde der Aktiv-Zweig oben sonst bei jedem Render
                     // unnötig die ganze Partition berechnen.

@@ -96,7 +96,7 @@ final class DailyPlanTests: XCTestCase {
             word(.learning, in: active),
             word(.learned, in: archived),
             word(.almostLearned, in: archived)
-        ])
+        ], portionSize: nil)
         XCTAssertEqual(count, 1)
     }
 
