@@ -410,6 +410,10 @@
 "import.preview" = "%d words detected";
 "import.action" = "Import";
 "import.error" = "Could not read the file.";
+"import.fileLoaded" = "%@ · %d words";
+"import.removeFile" = "Remove file";
+"import.tooManyRows" = "Too many lines – at most %d words per import.";
+"import.fileTooLarge" = "The file is too large (at most 16 MB).";
 "import.levelSection" = "Level";
 "import.levelFilter" = "TOPIK level";
 "import.levelAll" = "All";

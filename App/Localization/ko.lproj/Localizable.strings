@@ -410,6 +410,10 @@
 "import.preview" = "단어 %d개 인식됨";
 "import.action" = "가져오기";
 "import.error" = "파일을 읽을 수 없습니다.";
+"import.fileLoaded" = "%@ · 단어 %d개";
+"import.removeFile" = "파일 제거";
+"import.tooManyRows" = "줄이 너무 많습니다. 한 번에 최대 %d개 단어까지 가져올 수 있습니다.";
+"import.fileTooLarge" = "파일이 너무 큽니다(최대 16MB).";
 "import.levelSection" = "등급";
 "import.levelFilter" = "TOPIK 등급";
 "import.levelAll" = "전체";

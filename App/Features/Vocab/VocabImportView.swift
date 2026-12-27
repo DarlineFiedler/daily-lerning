@@ -18,7 +18,11 @@ struct VocabImportView: View {
     @State private var target: Target = .new
     @State private var newGroupName = ""
     @State private var showFileImporter = false
-    @State private var importError = false
+    /// Fehlermeldung beim Einlesen einer Datei (zu groß, zu viele Zeilen, unlesbar); `nil` = kein Fehler.
+    @State private var fileErrorMessage: String?
+    /// Per Datei geladene, bereits geparste Zeilen. Der Dateiinhalt wird bewusst NICHT in den
+    /// `TextEditor` geschrieben – ein mehrere MB großer Text friert ihn ein (Issue #209).
+    @State private var loadedFile: LoadedFile?
     /// Import bei flüchtigem Notfall-Store abgelehnt (Issue #163) → Hinweis statt stillem No-Op.
     @State private var writeBlocked = false
     /// Aktiver Niveau-Filter (`nil` = alle Niveaus importieren). Nur relevant, wenn die
@@ -31,18 +35,32 @@ struct VocabImportView: View {
     /// veraltetes Ergebnis das aktuelle nicht überschreibt (Issue #142).
     @State private var parseTask: Task<Void, Never>?
 
-    /// Enthält der eingefügte Text mindestens eine eingestufte Zeile? Nur dann blenden
+    struct LoadedFile {
+        let name: String
+        let rows: [VocabCSV.Row]
+    }
+
+    /// Quelle der Zeilen: eine geladene Datei hat Vorrang vor dem eingefügten Text.
+    private var sourceRows: [VocabCSV.Row] { loadedFile?.rows ?? parsedRows }
+
+    /// Gibt es überhaupt Eingaben, zu denen eine Vorschau angezeigt werden soll?
+    private var hasInput: Bool { loadedFile != nil || !text.isEmpty }
+
+    /// Enthalten die Daten mindestens eine eingestufte Zeile? Nur dann blenden
     /// wir den Niveau-Filter ein (alte Pakete ohne Spalte bleiben unverändert).
-    private var hasLevels: Bool { parsedRows.contains { $0.topik != nil } }
+    private var hasLevels: Bool { sourceRows.contains { $0.topik != nil } }
 
     /// Die tatsächlich zu importierenden Zeilen nach Anwenden des Niveau-Filters.
     private var filteredRows: [VocabCSV.Row] {
-        guard let levelFilter else { return parsedRows }
-        return parsedRows.filter { $0.topik == levelFilter }
+        guard let levelFilter else { return sourceRows }
+        return sourceRows.filter { $0.topik == levelFilter }
     }
 
+    /// Zu viele Zeilen für einen Import (Issue #209) – Import wird dann gesperrt.
+    private var exceedsRowLimit: Bool { VocabImportFile.exceedsRowLimit(filteredRows.count) }
+
     private var canImport: Bool {
-        guard !filteredRows.isEmpty else { return false }
+        guard !filteredRows.isEmpty, !exceedsRowLimit else { return false }
         switch target {
         case .existing: return true
         case .new: return !newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -67,9 +85,25 @@ struct VocabImportView: View {
                 }
 
                 Section {
-                    TextEditor(text: $text)
-                        .frame(minHeight: 140)
-                        .font(.appBody)
+                    if let loadedFile {
+                        HStack {
+                            Label(L("import.fileLoaded", loadedFile.name, loadedFile.rows.count),
+                                  systemImage: "doc.text")
+                                .lineLimit(2)
+                            Spacer()
+                            Button(role: .destructive) {
+                                self.loadedFile = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(L("import.removeFile"))
+                        }
+                    } else {
+                        TextEditor(text: $text)
+                            .frame(minHeight: 140)
+                            .font(.appBody)
+                    }
                     Button {
                         showFileImporter = true
                     } label: {
@@ -95,10 +129,14 @@ struct VocabImportView: View {
                     }
                 }
 
-                if !text.isEmpty {
+                if hasInput {
                     Section {
                         Text(L("import.preview", filteredRows.count))
                             .foregroundStyle(filteredRows.isEmpty ? .secondary : .primary)
+                        if exceedsRowLimit {
+                            Text(L("import.tooManyRows", VocabImportFile.maxRows))
+                                .foregroundStyle(.red)
+                        }
                     }
                 }
             }
@@ -140,7 +178,7 @@ struct VocabImportView: View {
             ) { result in
                 loadFile(result)
             }
-            .alert(L("import.error"), isPresented: $importError) {
+            .alert(fileErrorMessage ?? "", isPresented: fileErrorBinding) {
                 Button(L("common.done"), role: .cancel) {}
             }
             .alert(L("store.error.writeBlocked"), isPresented: $writeBlocked) {
@@ -149,37 +187,46 @@ struct VocabImportView: View {
         }
     }
 
-    /// Obergrenze für importierte CSV/TXT-Dateien. Deutlich kleiner als das Backup-Limit
-    /// (eine Wortliste ist nie hunderte MB groß) – verhindert, dass eine versehentlich/absichtlich
-    /// riesige fremde Datei komplett in den Speicher gelesen und geparst wird (OOM-Schutz).
-    nonisolated static let maxImportFileBytes = 16 * 1024 * 1024
+    private var fileErrorBinding: Binding<Bool> {
+        Binding { fileErrorMessage != nil } set: { if !$0 { fileErrorMessage = nil } }
+    }
 
     private func loadFile(_ result: Result<[URL], Error>) {
         guard case .success(let urls) = result, let url = urls.first else { return }
         // Security-Scope SYNCHRON im fileImporter-Callback beanspruchen: manche
         // (iCloud-/Drittanbieter-)Provider gewähren den Zugriff nur hier, nicht mehr in einem
-        // später laufenden Task. Das eigentliche IO läuft trotzdem im Hintergrund, damit eine
-        // große Datei den Main Actor nicht blockiert (Issue #142); der Scope wird erst nach dem
-        // Lesen freigegeben. Rückgabe `nil` = Fehler (zu groß ODER Lesefehler).
+        // später laufenden Task. Lesen und Parsen laufen im Hintergrund, damit eine große
+        // Datei den Main Actor nicht blockiert (Issue #142); der Scope wird erst danach
+        // freigegeben. Nur die geparsten Zeilen landen im State, nicht der Text (Issue #209).
         let needsStop = url.startAccessingSecurityScopedResource()
         Task {
-            let content = await Task.detached { () -> String? in
-                // Dateigröße VOR dem Einlesen prüfen – eine zu große Datei gar nicht erst laden.
-                // Zwei Quellen, da manche Provider `.fileSizeKey` nicht liefern; greift eine, wird
-                // gekappt. Liefert keine eine Größe, bleibt nur das Einlesen (selten).
-                let sizeViaURL = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
-                let sizeViaFM = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int
-                if let size = sizeViaURL ?? sizeViaFM, size > Self.maxImportFileBytes { return nil }
-                return try? String(contentsOf: url, encoding: .utf8)
+            let outcome = await Task.detached { () -> Result<[VocabCSV.Row], VocabImportFile.LoadError> in
+                do {
+                    return .success(try VocabImportFile.load(from: url))
+                } catch let error as VocabImportFile.LoadError {
+                    return .failure(error)
+                } catch {
+                    return .failure(.unreadable)
+                }
             }.value
             if needsStop { url.stopAccessingSecurityScopedResource() }
-            if let content { text = content } else { importError = true }
+            switch outcome {
+            case .success(let rows):
+                loadedFile = LoadedFile(name: url.lastPathComponent, rows: rows)
+            case .failure(.tooLarge):
+                fileErrorMessage = L("import.fileTooLarge")
+            case .failure(.tooManyRows):
+                fileErrorMessage = L("import.tooManyRows", VocabImportFile.maxRows)
+            case .failure(.unreadable):
+                fileErrorMessage = L("import.error")
+            }
         }
     }
 
     private func performImport() {
         let rows = filteredRows
-        guard !rows.isEmpty else { return }
+        // Defensiv: ohne Obergrenze würden alle Zeilen synchron eingefügt (Issue #209).
+        guard !rows.isEmpty, !VocabImportFile.exceedsRowLimit(rows.count) else { return }
         // Nie in den flüchtigen Notfall-Store importieren (Issue #163) – wäre beim Neustart weg.
         guard !AppContentRefresh.isStoreVolatile() else {
             writeBlocked = true
