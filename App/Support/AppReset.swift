@@ -21,7 +21,8 @@ enum AppReset {
         context.saveOrLog()
 
         // 2) App-Einstellungen & Fortschritte (App-Group-Suite) komplett verwerfen.
-        AppGroup.defaults.removePersistentDomain(forName: AppGroup.identifier)
+        //    Name über `defaultsSuiteName`: im Unit-Test die isolierte Test-Suite (Issue #239).
+        AppGroup.defaults.removePersistentDomain(forName: AppGroup.defaultsSuiteName)
 
         // 3) App-lokale Standard-Defaults (Presets + „Heute"-Auswahl). Der Migrations-
         //    Marker in UserDefaults.standard bleibt bewusst erhalten, damit gelöschte

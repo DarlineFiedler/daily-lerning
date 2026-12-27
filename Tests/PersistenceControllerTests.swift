@@ -145,16 +145,23 @@ final class PersistenceControllerTests: XCTestCase {
     }
 
     /// Ohne expliziten Parameter entscheidet das globale `storeOpenFailed` – so ruft RootView auf.
+    /// Beide Zustände werden explizit gesetzt (Issue #239), statt nur gegen den Default zu prüfen.
     func testStartupMaintenanceDefaultReadsGlobalStoreFlag() {
         let container = PersistenceController.makeContainer(inMemory: true)
         self.container = container
-        var ran = false
+        let original = PersistenceController.storeOpenFailed
+        defer { PersistenceController.storeOpenFailed = original }
 
-        let healthy = StartupMaintenance.runIfStoreHealthy(
-            context: container.mainContext, maintenance: { _ in ran = true })
+        for failed in [true, false] {
+            PersistenceController.storeOpenFailed = failed
+            var ran = false
 
-        XCTAssertEqual(healthy, !PersistenceController.storeOpenFailed)
-        XCTAssertEqual(ran, !PersistenceController.storeOpenFailed)
+            let healthy = StartupMaintenance.runIfStoreHealthy(
+                context: container.mainContext, maintenance: { _ in ran = true })
+
+            XCTAssertEqual(healthy, !failed, "storeOpenFailed = \(failed)")
+            XCTAssertEqual(ran, !failed, "storeOpenFailed = \(failed)")
+        }
     }
 
     // MARK: - App-Group-Fallback der Migration

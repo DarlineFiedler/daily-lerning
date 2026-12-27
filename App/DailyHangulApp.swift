@@ -12,13 +12,9 @@ struct DailyHangulApp: App {
     /// `true`, wenn die App nur als Test-Host für Unit-Tests läuft. Dann wird die UI nicht
     /// aufgebaut: Sonst liefe `RootView` mit `AppContentRefresh.onAppActive` (Widget-Queue-Drain,
     /// Streak-/Badge-Refresh) parallel zu den Tests auf denselben App-Group-Dateien und könnte
-    /// z.B. die `WidgetResultQueue` mitten in einem Test leeren. Erkannt über die von Xcode/
-    /// xcodebuild gesetzte Umgebungsvariable ODER das ins Host-Programm geladene XCTest.
-    /// UI-Tests sind nicht betroffen – die von ihnen gestartete App hat weder das eine noch das
-    /// andere.
-    private static let isUnitTestHost =
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-            || NSClassFromString("XCTestCase") != nil
+    /// z.B. die `WidgetResultQueue` mitten in einem Test leeren. Erkennung siehe
+    /// [[AppGroup]] `isUnitTestProcess` (UI-Tests sind nicht betroffen).
+    private static let isUnitTestHost = AppGroup.isUnitTestProcess
 
     var body: some Scene {
         WindowGroup {
