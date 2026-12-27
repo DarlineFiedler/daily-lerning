@@ -42,6 +42,12 @@ final class VocabImportFileTests: XCTestCase {
         ])
     }
 
+    func testStripsUTF8ByteOrderMark() throws {
+        let url = try write(Data([0xEF, 0xBB, 0xBF]) + Data("word;meaning\n가다;gehen".utf8))
+        let rows = try VocabImportFile.load(from: url)
+        XCTAssertEqual(rows, [VocabCSV.Row(word: "가다", meaning: "gehen", example: nil)])
+    }
+
     func testRejectsFileLargerThanLimit() throws {
         let url = try write(Data(repeating: UInt8(ascii: "a"), count: VocabImportFile.maxFileBytes + 1))
         assertLoadFails(url, with: .tooLarge)

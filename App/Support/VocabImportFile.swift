@@ -40,7 +40,10 @@ enum VocabImportFile {
 
         guard let data = try? Data(contentsOf: url) else { throw LoadError.unreadable }
         guard data.count <= maxFileBytes else { throw LoadError.tooLarge }
-        guard let text = String(data: data, encoding: .utf8) else { throw LoadError.unreadable }
+        guard var text = String(data: data, encoding: .utf8) else { throw LoadError.unreadable }
+        // Byte-Order-Mark (Excel „CSV UTF-8“) entfernen – sonst wird die Kopfzeile nicht
+        // erkannt bzw. das erste Wort beginnt mit U+FEFF.
+        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
 
         let rows = VocabCSV.parse(text)
         guard !exceedsRowLimit(rows.count) else { throw LoadError.tooManyRows }

@@ -23,6 +23,9 @@ struct VocabImportView: View {
     /// Per Datei geladene, bereits geparste Zeilen. Der Dateiinhalt wird bewusst NICHT in den
     /// `TextEditor` geschrieben – ein mehrere MB großer Text friert ihn ein (Issue #209).
     @State private var loadedFile: LoadedFile?
+    /// Kennung des zuletzt gestarteten Datei-Ladevorgangs: Ein langsamer älterer Lauf darf das
+    /// Ergebnis einer später gewählten Datei nicht überschreiben.
+    @State private var fileLoadID = UUID()
     /// Import bei flüchtigem Notfall-Store abgelehnt (Issue #163) → Hinweis statt stillem No-Op.
     @State private var writeBlocked = false
     /// Aktiver Niveau-Filter (`nil` = alle Niveaus importieren). Nur relevant, wenn die
@@ -93,6 +96,7 @@ struct VocabImportView: View {
                             Spacer()
                             Button(role: .destructive) {
                                 self.loadedFile = nil
+                                fileLoadID = UUID()
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                             }
@@ -171,6 +175,11 @@ struct VocabImportView: View {
                     parsedRows = rows
                 }
             }
+            // Verschwindet die Niveau-Auswahl (z.B. Datei entfernt), darf kein unsichtbarer Filter
+            // aktiv bleiben – sonst stünde der Import ohne Ausweg auf 0 Vokabeln.
+            .onChange(of: hasLevels) { _, hasLevels in
+                if !hasLevels { levelFilter = nil }
+            }
             .fileImporter(
                 isPresented: $showFileImporter,
                 allowedContentTypes: [.commaSeparatedText, .plainText, .text],
@@ -199,6 +208,8 @@ struct VocabImportView: View {
         // Datei den Main Actor nicht blockiert (Issue #142); der Scope wird erst danach
         // freigegeben. Nur die geparsten Zeilen landen im State, nicht der Text (Issue #209).
         let needsStop = url.startAccessingSecurityScopedResource()
+        let loadID = UUID()
+        fileLoadID = loadID
         Task {
             let outcome = await Task.detached { () -> Result<[VocabCSV.Row], VocabImportFile.LoadError> in
                 do {
@@ -210,6 +221,7 @@ struct VocabImportView: View {
                 }
             }.value
             if needsStop { url.stopAccessingSecurityScopedResource() }
+            guard fileLoadID == loadID else { return }
             switch outcome {
             case .success(let rows):
                 loadedFile = LoadedFile(name: url.lastPathComponent, rows: rows)
