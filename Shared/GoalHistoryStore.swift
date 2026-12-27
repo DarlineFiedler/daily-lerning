@@ -6,6 +6,12 @@ enum GoalHistoryKeys {
     static let switchOffMigrated = "goal.history.switchOffMigrated"
 }
 
+/// Persistenz-Keys eines `GoalHistory.Entry`. Auf Dateiebene statt verschachtelt, weil der
+/// synthetisierte `GoalHistory.CodingKeys` sonst die Namenssuche gewinnt.
+private enum GoalEntryKeys: String, CodingKey {
+    case day, dayKey, dailyTarget, weeklyTarget, metricRaw
+}
+
 /// Reine, testbare Historie des selbst gesetzten Tages-/Wochenziels: pro Kalendertag
 /// ein Snapshot der an dem Tag geltenden Zielwerte (Tages-/Wochenziel + Metrik).
 /// Enthält keine Persistenz – `GoalHistoryStore` lädt/speichert sie (analog zu
@@ -18,12 +24,15 @@ struct GoalHistory: Codable, Equatable {
 
     /// Ziel-Snapshot eines einzelnen Kalendertags.
     struct Entry: Codable, Equatable {
-        var day: Date // Tagesanfang
+        var day: CalendarDay // gespeichert als `dayKey` plus Alt-Feld `day` (siehe `DayLogCoding`)
         var dailyTarget: Int // an dem Tag geltendes Tagesziel (0 = aus)
         var weeklyTarget: Int // an dem Tag geltendes Wochenziel (0 = aus)
         var metricRaw: String // GoalMetric.rawValue an dem Tag
 
-        init(day: Date, dailyTarget: Int, weeklyTarget: Int, metricRaw: String) {
+        /// Galt an dem Tag ein Tages- oder Wochenziel?
+        var isActive: Bool { dailyTarget > 0 || weeklyTarget > 0 }
+
+        init(day: CalendarDay, dailyTarget: Int, weeklyTarget: Int, metricRaw: String) {
             self.day = day
             self.dailyTarget = dailyTarget
             self.weeklyTarget = weeklyTarget
@@ -32,16 +41,51 @@ struct GoalHistory: Codable, Equatable {
 
         // Migrationssicher: fehlende Felder in Alt-Logs fallen auf neutrale Werte
         // zurück, statt die gesamte Historie beim Decodieren zu verwerfen.
+        // Der Tag ist wie im Wochen-Log ein zeitzonenneutraler `CalendarDay` (#199).
         init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            day = try c.decode(Date.self, forKey: .day)
+            let c = try decoder.container(keyedBy: GoalEntryKeys.self)
+            day = try DayLogCoding.decodeDay(from: c, dayKey: .dayKey, legacyKey: .day, userInfo: decoder.userInfo)
             dailyTarget = try c.decodeIfPresent(Int.self, forKey: .dailyTarget) ?? 0
             weeklyTarget = try c.decodeIfPresent(Int.self, forKey: .weeklyTarget) ?? 0
             metricRaw = try c.decodeIfPresent(String.self, forKey: .metricRaw) ?? GoalMetric.practiced.rawValue
         }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: GoalEntryKeys.self)
+            try DayLogCoding.encodeDay(day, into: &c, dayKey: .dayKey, legacyKey: .day, userInfo: encoder.userInfo)
+            try c.encode(dailyTarget, forKey: .dailyTarget)
+            try c.encode(weeklyTarget, forKey: .weeklyTarget)
+            try c.encode(metricRaw, forKey: .metricRaw)
+        }
     }
 
     var days: [Entry] = []
+
+    init(days: [Entry] = []) {
+        self.days = days
+    }
+
+    private enum HistoryKeys: String, CodingKey { case days }
+
+    /// Unlesbare Einträge werden übersprungen (`GoalHistoryStore.load` sichert dann den
+    /// Rohwert). Vor #199 konnte ein Zeitzonenwechsel zwei Snapshots für denselben
+    /// Kalendertag erzeugen; nach der Migration fallen beide auf denselben Tag. Es gilt der
+    /// zuletzt geschriebene – er spiegelt, wie bei `recordingSnapshot`, den Endstand des Tages.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: HistoryKeys.self)
+        let decoded = try c.decode([DayLogCoding.Lossy<Entry>].self, forKey: .days).compactMap(\.value)
+        var unique: [Entry] = []
+        var indexByDay: [CalendarDay: Int] = [:]
+        for entry in decoded {
+            if let index = indexByDay[entry.day] {
+                unique[index] = entry
+            } else {
+                indexByDay[entry.day] = unique.count
+                unique.append(entry)
+            }
+        }
+        days = unique
+    }
 
     /// Aufbewahrungsfenster (Tage) – deckungsgleich mit dem Aktivitäts-Log, damit
     /// Kalender/Statistik über denselben Zeitraum auswertbar bleiben.
@@ -58,31 +102,41 @@ struct GoalHistory: Codable, Equatable {
     func recordingSnapshot(dailyTarget: Int, weeklyTarget: Int, metric: GoalMetric,
                            on date: Date, calendar: Calendar) -> GoalHistory {
         var copy = self
-        let day = calendar.startOfDay(for: date)
-        // Tagesvergleich per Kalender statt exakt – nach einem Zeitzonenwechsel liegt ein
-        // Eintrag desselben Tages sonst auf einem anderen Zeitstempel und würde verdoppelt.
-        let hasSameDayEntry = copy.days.contains { calendar.isDate($0.day, inSameDayAs: day) }
-        let previous = copy.days
-            .filter { $0.day < day && !calendar.isDate($0.day, inSameDayAs: day) }
-            .max { $0.day < $1.day }
-        let previousWasActive = previous.map { $0.dailyTarget > 0 || $0.weeklyTarget > 0 } ?? false
+        let day = CalendarDay(date, calendar: calendar)
+        let existingIndex = copy.days.firstIndex { $0.day == day }
+        let previousWasActive = copy.latestEntry(onOrBefore: day.adding(days: -1))?.isActive ?? false
         // Aufzeichnen, wenn ein Ziel aktiv ist, der Tag schon einen Eintrag hat (der dann
         // aktualisiert wird) oder ein zuvor aktives Ziel jetzt abgeschaltet wurde.
-        if dailyTarget > 0 || weeklyTarget > 0 || hasSameDayEntry || previousWasActive {
-            // Alle Einträge desselben Tages ersetzen (Altdaten können Duplikate enthalten),
-            // damit `GoalStats` garantiert den neuen Stand sieht.
-            copy.days.removeAll { calendar.isDate($0.day, inSameDayAs: day) }
-            copy.days.append(Entry(day: day, dailyTarget: dailyTarget,
-                                   weeklyTarget: weeklyTarget, metricRaw: metric.rawValue))
+        if dailyTarget > 0 || weeklyTarget > 0 || existingIndex != nil || previousWasActive {
+            let entry = Entry(day: day, dailyTarget: dailyTarget,
+                              weeklyTarget: weeklyTarget, metricRaw: metric.rawValue)
+            if let existingIndex {
+                copy.days[existingIndex] = entry
+            } else {
+                copy.days.append(entry)
+            }
         }
         copy.pruneHistory(before: date, calendar: calendar)
         return copy
     }
 
-    /// Ziel-Snapshot eines Tages, oder `nil` wenn für den Tag keiner existiert. Vergleicht
-    /// per Kalendertag und liefert bei Duplikaten den zuletzt angehängten – wie `GoalStats`.
+    /// Ziel-Snapshot eines Tages, oder `nil` wenn für den Tag keiner existiert.
+    /// Bei doppelten Tagen gewinnt wie überall der zuletzt angehängte Eintrag.
     func entry(on date: Date, calendar: Calendar) -> Entry? {
-        days.last { calendar.isDate($0.day, inSameDayAs: date) }
+        let day = CalendarDay(date, calendar: calendar)
+        return days.last { $0.day == day }
+    }
+
+    /// Jüngster Eintrag am oder vor `day`, oder `nil`. Je Kalendertag gibt es höchstens
+    /// einen Eintrag (`recordingSnapshot` ist idempotent, Alt-Duplikate führt das Laden
+    /// zusammen); bei von Hand gebauten Duplikaten gewinnt der zuletzt angehängte.
+    private func latestEntry(onOrBefore day: CalendarDay) -> Entry? {
+        var result: Entry?
+        for entry in days where entry.day <= day {
+            if let current = result, entry.day < current.day { continue }
+            result = entry
+        }
+        return result
     }
 
     /// Einmalige Bereinigung von Altdaten (#198). Früher wurde das Abschalten eines Ziels
@@ -96,26 +150,13 @@ struct GoalHistory: Codable, Equatable {
     func closingLegacySwitchOff(dailyTarget: Int, weeklyTarget: Int,
                                 on date: Date, calendar: Calendar) -> GoalHistory {
         guard dailyTarget == 0, weeklyTarget == 0 else { return self }
-        let today = calendar.startOfDay(for: date)
-        guard let last = latestEntry(onOrBefore: today, calendar: calendar),
-              last.dailyTarget > 0 || last.weeklyTarget > 0,
-            let offDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last.day)),
-            offDay <= today else { return self }
+        let today = CalendarDay(date, calendar: calendar)
+        guard let last = latestEntry(onOrBefore: today), last.isActive else { return self }
+        let offDay = last.day.adding(days: 1)
+        guard offDay <= today else { return self }
         var copy = self
         copy.days.append(Entry(day: offDay, dailyTarget: 0, weeklyTarget: 0, metricRaw: last.metricRaw))
         return copy
-    }
-
-    /// Jüngster Eintrag am oder vor `date` (per Kalendertag). Bei mehreren Einträgen desselben
-    /// Tages gewinnt der zuletzt angehängte – dieselbe Regel wie in `GoalStats` und `entry(on:)`.
-    private func latestEntry(onOrBefore date: Date, calendar: Calendar) -> Entry? {
-        let limit = calendar.startOfDay(for: date)
-        var result: (day: Date, entry: Entry)?
-        for entry in days {
-            let day = calendar.startOfDay(for: entry.day)
-            if day <= limit, day >= (result?.day ?? .distantPast) { result = (day, entry) }
-        }
-        return result?.entry
     }
 
     /// Entfernt Einträge, die älter als `retentionDays` sind. Der jüngste Eintrag vor dem
@@ -123,17 +164,12 @@ struct GoalHistory: Codable, Equatable {
     /// kein Eintrag liegt) – sonst ginge ein seit über `retentionDays` unverändertes Ziel
     /// verloren, und alle Tage danach würden als „kein Ziel" gewertet.
     private mutating func pruneHistory(before date: Date, calendar: Calendar) {
-        let start = calendar.startOfDay(for: date)
-        guard let cutoff = calendar.date(byAdding: .day, value: -Self.retentionDays, to: start) else { return }
-        // Per Kalendertag vergleichen (wie überall sonst), damit ein Eintrag des Stichtags
-        // mit verschobenem Zeitstempel (Zeitzonenwechsel) nicht als „alt" gelöscht wird.
-        guard let dayBeforeCutoff = calendar.date(byAdding: .day, value: -1, to: cutoff) else { return }
-        let anchor = latestEntry(onOrBefore: dayBeforeCutoff, calendar: calendar)
-        days.removeAll { calendar.startOfDay(for: $0.day) < cutoff }
-        // Ein abgeschaltetes Ziel (0/0) als Anker wäre gleichbedeutend mit „kein Eintrag".
-        // Nur wenn der Stichtag selbst keinen Eintrag hat – ein echter Eintrag dort geht vor.
-        if var anchor, anchor.dailyTarget > 0 || anchor.weeklyTarget > 0,
-           !days.contains(where: { calendar.isDate($0.day, inSameDayAs: cutoff) }) {
+        let cutoff = CalendarDay(date, calendar: calendar).adding(days: -Self.retentionDays)
+        let anchor = latestEntry(onOrBefore: cutoff.adding(days: -1))
+        days.removeAll { $0.day < cutoff }
+        // Ein abgeschaltetes Ziel (0/0) als Anker wäre gleichbedeutend mit „kein Eintrag";
+        // ein echter Eintrag am Stichtag geht vor.
+        if var anchor, anchor.isActive, !days.contains(where: { $0.day == cutoff }) {
             anchor.day = cutoff
             days.append(anchor)
         }
@@ -152,9 +188,9 @@ struct GoalStats {
     let currentMetric: GoalMetric
     let calendar: Calendar
 
-    /// Ziel-Historie nach Tag aufsteigend sortiert, je `startOfDay` höchstens ein Eintrag.
-    /// Grundlage für den „jüngster Eintrag am oder vor dem Tag"-Lookup per Binärsuche
-    /// (O(log n) statt eines linearen Scans pro Tag in den Tages-Schleifen).
+    /// Ziel-Historie nach Tag aufsteigend sortiert, je Kalendertag ein Eintrag. Grundlage
+    /// für den „jüngster Eintrag am oder vor dem Tag"-Lookup per Binärsuche (O(log n)
+    /// statt eines linearen Scans pro Tag in den Tages-Schleifen).
     private let sortedEntries: [GoalHistory.Entry]
     /// Vorberechneter Tages-Index der Aktivität (`startOfDay → Tageswerte`).
     private let totalsByDay: [Date: (practiced: Int, learned: Int)]
@@ -175,21 +211,15 @@ struct GoalStats {
         self.currentMetric = currentMetric
         self.calendar = calendar
 
-        // `recordingSnapshot` ist idempotent pro Kalendertag, es gibt also je `startOfDay`
-        // höchstens einen Eintrag. Bei doch kollidierenden Tagen (Altdaten, z.B. nach einem
-        // Zeitzonenwechsel) gewinnt der zuletzt angehängte, also neueste Stand – weil
-        // Einträge weitergelten, würde ein veralteter Wert sonst alle Folgetage prägen.
-        var byDay: [Date: GoalHistory.Entry] = [:]
-        for entry in history.days {
-            let day = calendar.startOfDay(for: entry.day)
-            var normalized = entry
-            normalized.day = day
-            byDay[day] = normalized
-        }
-        sortedEntries = byDay.values.sorted { $0.day < $1.day }
+        // Beide Logs führen je `CalendarDay` höchstens einen Eintrag – `recordingSnapshot`/
+        // `recording` sind idempotent pro Kalendertag, und beim Laden werden Alt-Duplikate
+        // zusammengeführt (#199). Bei von Hand gebauten Duplikaten (Tests) gewinnt wie beim
+        // Laden der zuletzt angehängte Eintrag.
+        sortedEntries = Dictionary(history.days.map { ($0.day, $0) }, uniquingKeysWith: { _, last in last })
+            .values.sorted { $0.day < $1.day }
         totalsByDay = Dictionary(
             activity.days.map {
-                (calendar.startOfDay(for: $0.day), ($0.practicedIDs.count, $0.newlyLearned))
+                ($0.day.start(in: calendar), ($0.practicedIDs.count, $0.newlyLearned))
             },
             uniquingKeysWith: { first, _ in first }
         )
@@ -199,13 +229,13 @@ struct GoalStats {
     /// nie ein Ziel. Untergrenze für den Ziel-Kalender. Reine Abschalt-Einträge (0/0)
     /// zählen nicht. `nil`, wenn nie ein Ziel aktiv war.
     var firstTrackedDay: Date? {
-        sortedEntries.first { $0.dailyTarget > 0 || $0.weeklyTarget > 0 }?.day
+        sortedEntries.first(where: \.isActive)?.day.start(in: calendar)
     }
 
     // MARK: - Tageswerte
 
     /// Jüngster Ziel-Snapshot mit `day < bound` (Binärsuche), oder `nil`.
-    private func latestEntry(before bound: Date) -> GoalHistory.Entry? {
+    private func latestEntry(before bound: CalendarDay) -> GoalHistory.Entry? {
         var low = 0
         var high = sortedEntries.count
         while low < high {
@@ -219,9 +249,7 @@ struct GoalStats {
     /// Ziel gilt ab seinem Tag bis zur nächsten Änderung; vor dem ersten Eintrag `nil`
     /// (es galt noch kein Ziel – #198).
     private func entry(on day: Date) -> GoalHistory.Entry? {
-        let start = calendar.startOfDay(for: day)
-        guard let next = calendar.date(byAdding: .day, value: 1, to: start) else { return nil }
-        return latestEntry(before: next)
+        latestEntry(before: CalendarDay(day, calendar: calendar).adding(days: 1))
     }
 
     /// Tageswerte eines Tages aus dem vorberechneten Index (O(1)). `0/0`, wenn für den
@@ -291,7 +319,9 @@ struct GoalStats {
     func bestGoalStreak(asOf today: Date = .now) -> Int {
         let end = calendar.startOfDay(for: today)
         // Frühester relevanter Tag: der älteste mit Aktivität oder Ziel-Snapshot.
-        let earliest = (activity.days.map(\.day) + history.days.map(\.day)).min()
+        let activityDays = activity.days.map { $0.day.start(in: calendar) }
+        let snapshotDays = history.days.map { $0.day.start(in: calendar) }
+        let earliest = (activityDays + snapshotDays).min()
         guard let start = earliest.map({ calendar.startOfDay(for: $0) }) else { return 0 }
         var best = 0
         var run = 0
@@ -347,11 +377,10 @@ struct GoalStats {
     /// (wie auf Home), ein späteres Abschalten nimmt einer bereits erreichten Woche den
     /// Stern aber nicht rückwirkend weg – es wirkt erst ab der Folgewoche (bewusst auch
     /// dann, wenn am Wochenanfang abgeschaltet wird; ein Stern ist nur Lob, keine Wertung
-    /// gegen den Nutzer). `nil`, wenn in
-    /// der Woche nie ein Wochenziel galt.
+    /// gegen den Nutzer). `nil`, wenn in der Woche nie ein Wochenziel galt.
     private func weekEntry(weekStarting weekStart: Date) -> GoalHistory.Entry? {
-        let start = calendar.startOfDay(for: weekStart)
-        guard let weekEnd = calendar.date(byAdding: .day, value: 7, to: start) else { return nil }
+        let start = CalendarDay(weekStart, calendar: calendar)
+        let weekEnd = start.adding(days: 7)
         let inWeek = sortedEntries.filter { $0.day >= start && $0.day < weekEnd }
         let candidates = [latestEntry(before: start)].compactMap { $0 } + inWeek
         return candidates.last { $0.weeklyTarget > 0 }
@@ -443,7 +472,7 @@ enum GoalHistoryStore {
 
     private static func load() -> GoalHistory {
         // Bei korruptem Blob den Rohwert sichern, statt ihn beim nächsten save() zu verlieren.
-        d.decodeJSONOrPreserve(GoalHistory.self, forKey: GoalHistoryKeys.log) ?? GoalHistory()
+        d.loadDayLog(GoalHistory.self, forKey: GoalHistoryKeys.log) ?? GoalHistory()
     }
 
     private static func save(_ history: GoalHistory) {

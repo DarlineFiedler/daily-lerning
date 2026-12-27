@@ -32,9 +32,13 @@ struct CalendarDay: Hashable, Comparable {
     /// ist also immer eine lokale Mitternacht – auf die *nächstgelegene* Mitternacht im
     /// aktuellen Kalender gerundet, ergibt das den gemeinten Tag, solange sich die
     /// Zeitzone seitdem um weniger als 12 Stunden verschoben hat. Bei größeren Sprüngen
-    /// (z. B. Tokyo → Hawaii) ist die Speicherzone nicht mehr rekonstruierbar; die
-    /// Migration läuft aber einmalig beim ersten Start nach dem Update, also fast immer
-    /// in derselben Zone, in der zuletzt geübt wurde.
+    /// (z. B. Tokyo → Hawaii) ist die Speicherzone nicht mehr rekonstruierbar.
+    /// Streak (#190): Die Migration läuft beim ersten Start nach dem Update, also fast immer
+    /// in derselben Zone, in der zuletzt geübt wurde. Wochen-Log und Ziel-Historie (#199):
+    /// Alt-Einträge werden bei jedem Laden neu gerundet, bis der Log das nächste Mal regulär
+    /// gespeichert wird (Laden schreibt dort nie, siehe `DayLogCoding`). Bekanntes Restrisiko:
+    /// Ein Sprung von ≥ 12 Stunden zwischen Update und erstem Speichern verschiebt diese
+    /// Alt-Tage um einen Tag.
     init(legacyTimestamp: Double, calendar: Calendar) {
         self.init(Date(timeIntervalSince1970: legacyTimestamp + 12 * 3600), calendar: calendar)
     }

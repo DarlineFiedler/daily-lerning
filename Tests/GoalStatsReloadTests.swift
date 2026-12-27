@@ -61,7 +61,7 @@ final class GoalStatsReloadTests: XCTestCase {
         let today = Date.now
         let tenDaysAgo = cal.date(byAdding: .day, value: -10, to: today)!
         var legacy = GoalHistory()
-        legacy.days = [GoalHistory.Entry(day: cal.startOfDay(for: tenDaysAgo), dailyTarget: 5,
+        legacy.days = [GoalHistory.Entry(day: CalendarDay(tenDaysAgo, calendar: cal), dailyTarget: 5,
                                          weeklyTarget: 0, metricRaw: GoalMetric.practiced.rawValue)]
         AppGroup.defaults.saveJSON(legacy, forKey: GoalHistoryKeys.log)
         GoalHistoryStore.snapshotToday(on: today, calendar: cal)

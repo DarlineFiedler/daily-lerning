@@ -118,6 +118,17 @@ final class GoalStatsTests: XCTestCase {
         XCTAssertEqual(s.value(on: day(2026, 7, 22)), 1)
     }
 
+    func testActivityFromOtherTimezoneStaysOnItsDay() {
+        // In Berlin geübt, Statistik in London angesehen (#199): Wert bleibt am 22.
+        let a = practiced(WeeklyActivity(), count: 2, on: day(2026, 7, 22))
+        var london = cal
+        london.timeZone = TimeZone(identifier: "Europe/London")!
+        let s = GoalStats(activity: a, history: GoalHistory(), currentMetric: .practiced, calendar: london)
+        let noonLondon = london.date(from: DateComponents(year: 2026, month: 7, day: 22, hour: 12))!
+        XCTAssertEqual(s.value(on: noonLondon), 2)
+        XCTAssertEqual(s.value(on: london.date(byAdding: .day, value: -1, to: noonLondon)!), 0)
+    }
+
     func testValueIsZeroForDayWithoutActivity() {
         // Aktivität nur am 21., Abfrage am 22. → Default-Tageswert 0 (aus dem Index).
         let a = practiced(WeeklyActivity(), count: 3, on: day(2026, 7, 21))
@@ -146,14 +157,14 @@ final class GoalStatsTests: XCTestCase {
     }
 
     func testDayLookupPicksNewestEntryOnDuplicateDay() {
-        // Zwei Einträge desselben Tages (Altdaten, z.B. Zeitzonenwechsel): Der zuletzt
-        // angehängte, neueste Stand gewinnt – er gilt auch für die Folgetage weiter.
-        let d = cal.startOfDay(for: day(2026, 7, 21))
+        // Zwei von Hand gebaute Einträge desselben Tages: Wie beim Laden (#199) gewinnt der
+        // zuletzt angehängte – er gilt auch für die Folgetage weiter.
+        let d = CalendarDay(day(2026, 7, 21), calendar: cal)
         var h = GoalHistory()
         h.days = [
             GoalHistory.Entry(day: d, dailyTarget: 3, weeklyTarget: 0,
                               metricRaw: GoalMetric.practiced.rawValue),
-            GoalHistory.Entry(day: d.addingTimeInterval(3600), dailyTarget: 9, weeklyTarget: 0,
+            GoalHistory.Entry(day: d, dailyTarget: 9, weeklyTarget: 0,
                               metricRaw: GoalMetric.practiced.rawValue)
         ]
         let s = stats(history: h)
@@ -323,9 +334,9 @@ final class GoalStatsTests: XCTestCase {
         // Altdaten können mit einem 0/0-Eintrag beginnen – der zählt nicht als Ziel-Beginn.
         var h = GoalHistory()
         h.days = [
-            GoalHistory.Entry(day: cal.startOfDay(for: day(2026, 6, 3)), dailyTarget: 0,
+            GoalHistory.Entry(day: CalendarDay(day(2026, 6, 3), calendar: cal), dailyTarget: 0,
                               weeklyTarget: 0, metricRaw: GoalMetric.practiced.rawValue),
-            GoalHistory.Entry(day: cal.startOfDay(for: day(2026, 7, 10)), dailyTarget: 5,
+            GoalHistory.Entry(day: CalendarDay(day(2026, 7, 10), calendar: cal), dailyTarget: 5,
                               weeklyTarget: 0, metricRaw: GoalMetric.practiced.rawValue)
         ]
         XCTAssertEqual(stats(history: h).firstTrackedDay, cal.startOfDay(for: day(2026, 7, 10)))
