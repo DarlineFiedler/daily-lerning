@@ -14,11 +14,11 @@ final class BadgeCountTests: XCTestCase {
     }
 
     func testEmptyIsZero() {
-        XCTAssertEqual(DailyPlan.openWordCount(from: []), 0)
+        XCTAssertEqual(DailyPlan.openWordCount(from: [], portionSize: nil), 0)
     }
 
     func testNewWordsAreExcluded() {
-        XCTAssertEqual(DailyPlan.openWordCount(from: [word(.new), word(.new)]), 0)
+        XCTAssertEqual(DailyPlan.openWordCount(from: [word(.new), word(.new)], portionSize: nil), 0)
     }
 
     func testSumsOpenLearnAndReviewTiers() {
@@ -26,7 +26,7 @@ final class BadgeCountTests: XCTestCase {
             word(.learning),
             word(.almostLearned),
             word(.learned)
-        ])
+        ], portionSize: nil)
         XCTAssertEqual(count, 3)
     }
 
@@ -36,7 +36,7 @@ final class BadgeCountTests: XCTestCase {
             word(.learning),
             word(.learned, handledToday: true),
             word(.learned)
-        ])
+        ], portionSize: nil)
         XCTAssertEqual(count, 2)
     }
 
@@ -44,7 +44,7 @@ final class BadgeCountTests: XCTestCase {
         let count = DailyPlan.openWordCount(from: [
             word(.learning, handledToday: true),
             word(.learned, handledToday: true)
-        ])
+        ], portionSize: nil)
         XCTAssertEqual(count, 0)
     }
 }
