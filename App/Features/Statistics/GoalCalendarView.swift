@@ -244,7 +244,10 @@ struct GoalCalendarView: View {
     /// Ziel, die Monate wären leer (#198). Ohne Historie bleibt der aktuelle Monat.
     private var canGoBack: Bool {
         let displayed = calendar.dateInterval(of: .month, for: monthAnchor)?.start
-        let firstMonth = calendar.dateInterval(of: .month, for: stats.firstTrackedDay ?? today)?.start
+        // Wochenbeginn statt Tag: Ein Wochenziel gilt für die ganze Woche, deren Anfang im
+        // Vormonat liegen kann.
+        let firstDay = stats.firstTrackedDay.map { calendar.startOfWeek(for: $0) } ?? today
+        let firstMonth = calendar.dateInterval(of: .month, for: firstDay)?.start
         guard let displayed, let firstMonth else { return false }
         return displayed > firstMonth
     }

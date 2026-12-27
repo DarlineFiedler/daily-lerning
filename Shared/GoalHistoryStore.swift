@@ -97,14 +97,25 @@ struct GoalHistory: Codable, Equatable {
                                 on date: Date, calendar: Calendar) -> GoalHistory {
         guard dailyTarget == 0, weeklyTarget == 0 else { return self }
         let today = calendar.startOfDay(for: date)
-        guard let last = days.filter({ calendar.startOfDay(for: $0.day) <= today })
-            .max(by: { $0.day < $1.day }),
-            last.dailyTarget > 0 || last.weeklyTarget > 0,
+        guard let last = latestEntry(onOrBefore: today, calendar: calendar),
+              last.dailyTarget > 0 || last.weeklyTarget > 0,
             let offDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last.day)),
             offDay <= today else { return self }
         var copy = self
         copy.days.append(Entry(day: offDay, dailyTarget: 0, weeklyTarget: 0, metricRaw: last.metricRaw))
         return copy
+    }
+
+    /// Jüngster Eintrag am oder vor `date` (per Kalendertag). Bei mehreren Einträgen desselben
+    /// Tages gewinnt der zuletzt angehängte – dieselbe Regel wie in `GoalStats` und `entry(on:)`.
+    private func latestEntry(onOrBefore date: Date, calendar: Calendar) -> Entry? {
+        let limit = calendar.startOfDay(for: date)
+        var result: (day: Date, entry: Entry)?
+        for entry in days {
+            let day = calendar.startOfDay(for: entry.day)
+            if day <= limit, day >= (result?.day ?? .distantPast) { result = (day, entry) }
+        }
+        return result?.entry
     }
 
     /// Entfernt Einträge, die älter als `retentionDays` sind. Der jüngste Eintrag vor dem
@@ -114,8 +125,11 @@ struct GoalHistory: Codable, Equatable {
     private mutating func pruneHistory(before date: Date, calendar: Calendar) {
         let start = calendar.startOfDay(for: date)
         guard let cutoff = calendar.date(byAdding: .day, value: -Self.retentionDays, to: start) else { return }
-        let anchor = days.filter { $0.day < cutoff }.max { $0.day < $1.day }
-        days.removeAll { $0.day < cutoff }
+        // Per Kalendertag vergleichen (wie überall sonst), damit ein Eintrag des Stichtags
+        // mit verschobenem Zeitstempel (Zeitzonenwechsel) nicht als „alt" gelöscht wird.
+        guard let dayBeforeCutoff = calendar.date(byAdding: .day, value: -1, to: cutoff) else { return }
+        let anchor = latestEntry(onOrBefore: dayBeforeCutoff, calendar: calendar)
+        days.removeAll { calendar.startOfDay(for: $0.day) < cutoff }
         // Ein abgeschaltetes Ziel (0/0) als Anker wäre gleichbedeutend mit „kein Eintrag".
         // Nur wenn der Stichtag selbst keinen Eintrag hat – ein echter Eintrag dort geht vor.
         if var anchor, anchor.dailyTarget > 0 || anchor.weeklyTarget > 0,
@@ -411,7 +425,11 @@ enum GoalHistoryStore {
         if !d.bool(forKey: GoalHistoryKeys.switchOffMigrated) {
             updated = updated.closingLegacySwitchOff(dailyTarget: daily, weeklyTarget: weekly,
                                                      on: date, calendar: calendar)
-            d.set(true, forKey: GoalHistoryKeys.switchOffMigrated)
+            // Flag nur setzen, wenn die Historie wirklich gelesen wurde – liefert ein nicht
+            // decodierbarer Blob eine leere Historie, soll die Bereinigung später nachholen.
+            if d.object(forKey: GoalHistoryKeys.log) == nil || !current.days.isEmpty {
+                d.set(true, forKey: GoalHistoryKeys.switchOffMigrated)
+            }
         }
         updated = updated.recordingSnapshot(dailyTarget: daily, weeklyTarget: weekly,
                                             metric: metric, on: date, calendar: calendar)

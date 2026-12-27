@@ -109,6 +109,35 @@ final class GoalHistoryTests: XCTestCase {
         XCTAssertNil(migrated.entry(on: day(2026, 7, 2), calendar: cal))
     }
 
+    func testLegacySwitchOffUsesNewestSameDayDuplicate() {
+        // Zwei Einträge am 10. (erst 0/0, dann 5/0): wie in `GoalStats` gilt der hintere.
+        var h = GoalHistory()
+        let tenth = cal.startOfDay(for: day(2026, 7, 10))
+        h.days = [GoalHistory.Entry(day: tenth, dailyTarget: 0, weeklyTarget: 0,
+                                    metricRaw: GoalMetric.practiced.rawValue),
+                  GoalHistory.Entry(day: tenth.addingTimeInterval(3600), dailyTarget: 5, weeklyTarget: 0,
+                                    metricRaw: GoalMetric.practiced.rawValue)]
+        let migrated = h.closingLegacySwitchOff(dailyTarget: 0, weeklyTarget: 0,
+                                                on: day(2026, 7, 23), calendar: cal)
+        XCTAssertEqual(migrated.entry(on: day(2026, 7, 11), calendar: cal)?.dailyTarget, 0)
+    }
+
+    func testPruningKeepsShiftedEntryOnCutoffDay() {
+        // Ein Eintrag am Stichtag mit verschobenem Zeitstempel (Zeitzonenwechsel) bleibt
+        // erhalten und geht dem älteren Anker vor.
+        let recent = day(2026, 7, 23)
+        let cutoff = cal.date(byAdding: .day, value: -GoalHistory.retentionDays,
+                              to: cal.startOfDay(for: recent))!
+        var h = GoalHistory()
+        h.days = [GoalHistory.Entry(day: cal.date(byAdding: .day, value: -5, to: cutoff)!, dailyTarget: 10,
+                                    weeklyTarget: 0, metricRaw: GoalMetric.practiced.rawValue),
+                  GoalHistory.Entry(day: cutoff.addingTimeInterval(3 * 3600), dailyTarget: 3,
+                                    weeklyTarget: 0, metricRaw: GoalMetric.practiced.rawValue)]
+        h = snapshot(h, daily: 3, weekly: 0, on: recent)
+        XCTAssertEqual(h.entry(on: cutoff, calendar: cal)?.dailyTarget, 3)
+        XCTAssertFalse(h.days.contains { $0.dailyTarget == 10 })
+    }
+
     func testLegacySwitchOffNeedsSafeSignal() {
         let h = legacy([(10, 2)])
         // Ziel aktuell aktiv → keine Bereinigung.
