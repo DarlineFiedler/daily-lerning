@@ -38,12 +38,30 @@ struct WaterCardContent: Equatable {
 }
 
 /// „Heute gießen"-Karte der Startseite: offene Tagesportion, „Fertig für heute" mit
-/// Bonusrunde oder „Garten gegossen" (#258).
+/// Bonusrunde oder „Garten gegossen" (#258). Ein Tipp auf die Karte startet die Runde sofort
+/// mit der gemerkten Auswahl; „Anpassen" öffnet vorher die Konfiguration (#259).
 struct WaterCard: View {
     let content: WaterCardContent
     let onStart: () -> Void
+    let onCustomize: () -> Void
 
     var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            startButton
+            if content.isTappable {
+                Button(L("garden.water.customize"), action: onCustomize)
+                    .font(.appMono(12))
+                    .foregroundStyle(Theme.inkSecondary)
+                    .underline()
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("garden.waterCard.customize")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .paperCard(padding: 14)
+    }
+
+    private var startButton: some View {
         Button { if content.isTappable { onStart() } } label: {
             HStack(spacing: 14) {
                 Text(content.badge)
@@ -67,13 +85,15 @@ struct WaterCard: View {
                 }
                 Spacer(minLength: 4)
                 if content.isTappable {
-                    Text("→")
-                        .font(.appDisplay(22, weight: .regular))
+                    Text(L("garden.water.go") + " →")
+                        .font(.appDisplay(18, weight: .regular))
                         .foregroundStyle(Theme.vermillion)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .paperCard(padding: 14)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!content.isTappable)

@@ -43,6 +43,7 @@ struct PracticeContainerView: View {
             }
         }
         .paperBackground()
+        .accessibilityIdentifier("screen.practiceSession")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)

@@ -270,7 +270,7 @@
 /* home.today.learn.count / home.today.review.count → 복수형은 Localizable.stringsdict 참조 */
 "home.today.done.title" = "오늘 학습 완료 🎉";
 "home.today.done.subtitle" = "내일 다시 만나요.";
-"home.today.a11y.hint" = "오늘의 학습을 시작합니다";
+"home.today.a11y.hint" = "오늘의 학습을 바로 시작합니다";
 "home.streak.detail.hint" = "연속 학습과 프리즈 정보를 봅니다";
 "home.jokers.a11y" = "사용 가능한 스트릭 프리즈 %d개";
 
@@ -590,6 +590,8 @@
 "garden.water.none.title" = "정원에 물을 다 줬어요";
 "garden.water.none.subtitle" = "복습할 단어가 없어요 — 내일 다시 오세요.";
 "garden.water.done.bonus" = "보너스: %d개 더?";
+"garden.water.go" = "시작";
+"garden.water.customize" = "설정";
 "garden.water.done.title" = "오늘은 끝!";
 "garden.fallow" = "휴경";
 "garden.fallow.note" = "%1$@ 화단이 %2$d일째 물을 기다리고 있어요!";

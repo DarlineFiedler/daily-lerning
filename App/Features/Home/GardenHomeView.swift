@@ -11,7 +11,10 @@ struct GardenHomeView: View {
     @Query(sort: \Vocab.createdAt) private var vocabs: [Vocab]
     @Query(sort: \VocabGroup.sortOrder) private var groups: [VocabGroup]
 
-    @State private var showReview = false
+    /// Offene „Heute"-Runde: Schnellstart über die Karte oder Konfiguration über „Anpassen"
+    /// (#259). Als Sheet-Item statt Bool + separatem Modus, damit der Sheet-Inhalt den
+    /// gerade gesetzten Modus sicher sieht (sonst las er noch den alten Wert).
+    @State private var reviewLaunch: ReviewLaunch?
     @State private var showStreakDetail = false
     @State private var showNewGroup = false
     @State private var showGoalStats = false
@@ -137,7 +140,7 @@ struct GardenHomeView: View {
             }
             // Nach der Übungssession neu laden – ein Sheet-Dismiss löst kein onAppear des
             // Präsentierenden aus.
-            .sheet(isPresented: $showReview, onDismiss: reloadAfterPractice) { ReviewSessionView() }
+            .sheet(item: $reviewLaunch, onDismiss: reloadAfterPractice) { ReviewSessionView(launch: $0) }
             .sheet(isPresented: $showNewGroup) { GroupEditView(group: nil) }
             .sheet(isPresented: $showGoalStats) { GoalStatsView() }
             .sheet(isPresented: $showStreakDetail) {
@@ -241,7 +244,9 @@ struct GardenHomeView: View {
 
     private var waterCard: some View {
         let portion = DailyPlan.portion(from: activeVocabs, size: DailyPortion.size(from: portionRaw))
-        return WaterCard(content: WaterCardContent(portion: portion)) { showReview = true }
+        return WaterCard(content: WaterCardContent(portion: portion),
+                         onStart: { reviewLaunch = .quickStart },
+                         onCustomize: { reviewLaunch = .configure })
     }
 
     // MARK: - Gartenkarte (Beete)
