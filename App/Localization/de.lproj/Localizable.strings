@@ -412,6 +412,10 @@
 "import.preview" = "%d Vokabeln erkannt";
 "import.action" = "Importieren";
 "import.error" = "Datei konnte nicht gelesen werden.";
+"import.fileLoaded" = "%@ · %d Vokabeln";
+"import.removeFile" = "Datei entfernen";
+"import.tooManyRows" = "Zu viele Zeilen – höchstens %d Vokabeln pro Import.";
+"import.fileTooLarge" = "Die Datei ist zu groß (höchstens 16 MB).";
 "import.levelSection" = "Niveau";
 "import.levelFilter" = "TOPIK-Niveau";
 "import.levelAll" = "Alle";
