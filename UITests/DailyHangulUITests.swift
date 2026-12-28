@@ -78,14 +78,27 @@ final class DailyHangulUITests: XCTestCase {
     /// Ersetzt den Inhalt eines Textfelds. Getippt wird an den rechten Rand, damit der Cursor
     /// hinter dem vorhandenen Text steht und die Löschtasten wirklich alles entfernen; ein
     /// leeres Feld meldet als `value` seinen Platzhalter, der wird nicht „gelöscht".
-    private func replaceText(in field: XCUIElement, with text: String) {
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+    private func replaceText(in field: XCUIElement, with text: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: timeout), .completed,
+                       "Textfeld sollte bedienbar sein.", file: file, line: line)
+        // Fokus ausdrücklich herstellen: während einer Sheet-Animation verpufft ein Tap sonst.
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        for _ in 1 ... 3 {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)],
+                              timeout: 3) == .completed { break }
+        }
         let current = field.value as? String ?? ""
         if !current.isEmpty, current != field.placeholderValue {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
         }
         field.typeText(text)
-        XCTAssertEqual(field.value as? String, text, "Feld sollte genau den neuen Text enthalten.")
+        // Unter Last kommt die Eingabe verzögert an – auf den Endwert warten statt sofort zu prüfen.
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: timeout), .completed,
+                       "Feld sollte genau '\(text)' enthalten, ist aber '\(field.value as? String ?? "")'.")
     }
 
     /// Scrollt die Liste, bis das Element existiert und bedienbar ist. Neue Wörter stehen am
@@ -167,6 +180,8 @@ final class DailyHangulUITests: XCTestCase {
         let list = element(app, "screen.groupDetail")
         let editor = element(app, "screen.vocabEdit")
 
+        // Das Beet steht unter Gieß-/Challenge-Karte – auf kleinen Geräten erst hinscrollen.
+        scrollUntilHittable(app.buttons["bed.Verben"], in: element(app, "screen.garden"))
         tapButton(app, "bed.Verben", until: "screen.groupDetail")
 
         // Anlegen – Speichern genau einmal tippen (nicht idempotent, daher kein Retry-Helfer).
