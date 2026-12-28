@@ -9,8 +9,11 @@ struct WaterCardContent: Equatable {
     let subtitle: String
     /// Ob ein Tipp eine Runde startet (offene Portion oder Bonusrunde).
     let isTappable: Bool
+    /// Ob der Link „Anpassen" erscheint (#259). Nicht bei einer pausierten Runde: Das Sheet
+    /// setzt dann diese Runde fort, eine geänderte Auswahl käme also gar nicht zum Tragen.
+    let showsCustomize: Bool
 
-    init(portion: DailyPlan.Portion) {
+    init(portion: DailyPlan.Portion, hasPausedRound: Bool = false) {
         switch portion.state {
         case .open:
             let count = portion.words.count
@@ -29,6 +32,7 @@ struct WaterCardContent: Equatable {
             subtitle = L("garden.water.none.subtitle")
             isTappable = false
         }
+        showsCustomize = isTappable && !hasPausedRound
     }
 
     /// Grobe Schätzung: etwa eine halbe Minute pro Wort, mindestens eine Minute.
@@ -48,7 +52,7 @@ struct WaterCard: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
             startButton
-            if content.isTappable {
+            if content.showsCustomize {
                 Button(L("garden.water.customize"), action: onCustomize)
                     .font(.appMono(12))
                     .foregroundStyle(Theme.inkSecondary)

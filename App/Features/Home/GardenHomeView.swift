@@ -29,6 +29,8 @@ struct GardenHomeView: View {
     /// und treibt Header-Datum und Re-Render der tagesabhängigen Werte (#160).
     @State private var day = Calendar.current.startOfDay(for: .now)
     @Environment(\.scenePhase) private var scenePhase
+    /// Für die Gieß-Karte: Bei pausierter Runde kein „Anpassen" (#259).
+    @Environment(ActiveSessionStore.self) private var sessionStore
 
     // Persönliches Ziel (geteilter Store, wie im Home-Dashboard).
     @AppStorage(GoalKeys.metric, store: AppGroup.defaults) private var goalMetricRaw = GoalMetric.practiced.rawValue
@@ -244,7 +246,8 @@ struct GardenHomeView: View {
 
     private var waterCard: some View {
         let portion = DailyPlan.portion(from: activeVocabs, size: DailyPortion.size(from: portionRaw))
-        return WaterCard(content: WaterCardContent(portion: portion),
+        return WaterCard(content: WaterCardContent(portion: portion,
+                                                   hasPausedRound: sessionStore.active != nil),
                          onStart: { reviewLaunch = .quickStart },
                          onCustomize: { reviewLaunch = .configure })
     }
@@ -485,4 +488,5 @@ struct GardenHomeView: View {
 #Preview {
     GardenHomeView()
         .modelContainer(PersistenceController.preview)
+        .environment(ActiveSessionStore())
 }
