@@ -44,9 +44,16 @@ final class AppContentRefreshTests: XCTestCase {
         XCTAssertTrue(AppContentRefresh.afterVocabChange(context: context))
     }
 
-    /// Standardmäßig spiegelt der Schalter das echte Store-Flag (im Testlauf: Store ist offen).
+    /// Standardmäßig spiegelt der Schalter das echte Store-Flag – geprüft für beide Zustände
+    /// (Issue #239), nicht nur für den Default.
     func testIsStoreVolatileDefaultsToPersistenceFlag() {
-        XCTAssertEqual(AppContentRefresh.isStoreVolatile(), PersistenceController.storeOpenFailed)
+        let original = PersistenceController.storeOpenFailed
+        defer { PersistenceController.storeOpenFailed = original }
+
+        PersistenceController.storeOpenFailed = true
+        XCTAssertTrue(AppContentRefresh.isStoreVolatile())
+        PersistenceController.storeOpenFailed = false
+        XCTAssertFalse(AppContentRefresh.isStoreVolatile())
     }
 
     /// Beim ersten Aufruf (kein bekannter letzter Refresh) muss immer aufgefrischt werden,

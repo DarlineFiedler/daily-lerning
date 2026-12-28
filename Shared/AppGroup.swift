@@ -17,14 +17,42 @@ enum AppGroup {
     /// `UserDefaults(suiteName:)`-Instanz zurückkommen, bekämen Views in anderen Tabs
     /// (z.B. das Ziel auf dem Home-Screen) Schreibvorgänge aus den Einstellungen nicht
     /// mit – die Änderung würde erst nach einem App-Neustart sichtbar.
-    static let defaults = UserDefaults(suiteName: identifier) ?? .standard
+    ///
+    /// Im Unit-Test-Prozess eine eigene Suite (siehe [[defaultsSuiteName]]), damit Tests nie
+    /// die echten App-Group-Einstellungen eines signierten Simulator-Builds überschreiben.
+    static let defaults = UserDefaults(suiteName: defaultsSuiteName) ?? .standard
 
-    /// Gemeinsamer Datei-Container (JSON-Snapshot für das Widget).
+    /// `true`, wenn der Prozess Unit-Tests ausführt (App als Test-Host). Erkannt über die von
+    /// Xcode/xcodebuild gesetzte Umgebungsvariable ODER das ins Programm geladene XCTest.
+    /// UI-Tests sind nicht betroffen: Die von ihnen gestartete App hat weder das eine noch das
+    /// andere und arbeitet deshalb mit den echten Orten.
+    static let isUnitTestProcess =
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || NSClassFromString("XCTestCase") != nil
+
+    /// Name der Suite hinter [[defaults]]. Im Normalbetrieb die App-Group selbst; im
+    /// Unit-Test-Prozess eine eigene, app-lokale Suite (Issue #239). Sonst würden Tests bei
+    /// einem signierten Build (App-Group vorhanden) echte Streaks, Wochen-Log, Ziele usw. auf
+    /// dem Simulator löschen. Auch [[AppReset]] verwirft genau diese Suite.
+    static let defaultsSuiteName = isUnitTestProcess ? identifier + ".unittests" : identifier
+
+    /// Gemeinsamer Datei-Container (JSON-Snapshot für das Widget, Widget-Antwort-Queue).
+    ///
+    /// Im Unit-Test-Prozess immer ein eigenes Temp-Verzeichnis statt des App-Group-Containers
+    /// (Issue #239), damit Tests nie die echte Widget-Queue oder den Snapshot anfassen.
     static var containerURL: URL {
-        FileManager.default
+        if isUnitTestProcess { return unitTestContainerURL }
+        return FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: identifier)
             ?? URL.temporaryDirectory
     }
+
+    /// Isolierter Datei-Container für Unit-Tests; wird beim ersten Zugriff angelegt.
+    private static let unitTestContainerURL: URL = {
+        let url = URL.temporaryDirectory.appendingPathComponent("AppGroupUnitTests", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }()
 
     /// Speicherort des Widget-Snapshots.
     static var snapshotURL: URL {
