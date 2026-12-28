@@ -120,7 +120,9 @@ struct VocabEditView: View {
                 Section {
                     TextField(L("vocab.wordPlaceholder"), text: $word)
                         .font(.title3)
+                        .accessibilityIdentifier("vocabEdit.word")
                     TextField(L("vocab.meaningPlaceholder"), text: $meaning)
+                        .accessibilityIdentifier("vocabEdit.meaning")
                     TextField(L("vocab.examplePlaceholder"), text: $example, axis: .vertical)
                         .lineLimit(2 ... 5)
                 } header: {
@@ -186,6 +188,7 @@ struct VocabEditView: View {
             .onChange(of: word) { refreshDuplicateMatch() }
             .onChange(of: selectedGroup) { refreshDuplicateMatch() }
             .scrollContentBackground(.hidden)
+            .accessibilityIdentifier("screen.vocabEdit")
             .paperBackground()
             .navigationTitle(vocab == nil ? L("vocab.new") : L("vocab.edit"))
             .navigationBarTitleDisplayMode(.inline)
@@ -194,7 +197,9 @@ struct VocabEditView: View {
                     Button(L("common.cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L("common.save"), action: attemptSave).disabled(!canSave)
+                    Button(L("common.save"), action: attemptSave)
+                        .disabled(!canSave)
+                        .accessibilityIdentifier("vocabEdit.save")
                 }
             }
             .confirmationDialog(

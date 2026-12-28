@@ -258,6 +258,7 @@ struct GardenHomeView: View {
                     bedRow(group, showNote: index == firstFallowIndex)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("bed.\(group.name)")
             }
 
             gardenFooter

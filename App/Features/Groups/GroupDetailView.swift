@@ -59,6 +59,7 @@ struct GroupDetailView: View {
             }
             .padding(Theme.Spacing.m)
         }
+        .accessibilityIdentifier("screen.groupDetail")
         .paperBackground()
         .navigationTitle(group.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -85,6 +86,7 @@ struct GroupDetailView: View {
             Button(L("common.delete"), role: .destructive) {
                 if let vocab = pendingDelete { delete(vocab) }
             }
+            .accessibilityIdentifier("vocab.deleteConfirm")
             Button(L("common.cancel"), role: .cancel) { pendingDelete = nil }
         }
         .confirmationDialog(
@@ -155,6 +157,7 @@ struct GroupDetailView: View {
         Button(role: .destructive) { pendingDelete = vocab } label: {
             Label(L("common.delete"), systemImage: "trash")
         }
+        .accessibilityIdentifier("vocabMenu.delete")
     }
 
     // MARK: - Toolbar & untere Leiste
@@ -176,6 +179,7 @@ struct GroupDetailView: View {
                 Button { showingNew = true } label: {
                     Image(systemName: "plus.circle.fill").font(.appTitle3)
                 }
+                .accessibilityIdentifier("groupDetail.addVocab")
             }
         }
     }

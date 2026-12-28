@@ -73,6 +73,9 @@ struct VocabRow: View {
         // bleiben Widget-Button & Co. eigenständig für VoiceOver erreichbar.
         .accessibilityElement(children: isSelecting ? .combine : .contain)
         .accessibilityAddTraits(isSelecting && isSelected ? .isSelected : [])
+        // UI-Test-Kennung über das Wort (der Test kennt die ID nicht). Nicht eindeutig, wenn
+        // dasselbe Wort mehrfach vorkommt – Tests verwenden daher pro Lauf eindeutige Wörter.
+        .accessibilityIdentifier("vocabRow.\(vocab.word)")
     }
 
     private func toggleWidget() {
