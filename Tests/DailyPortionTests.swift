@@ -148,6 +148,7 @@ final class DailyPortionTests: XCTestCase {
         let open = WaterCardContent(portion: DailyPlan.portion(from: words(25, .learning, daysAgo: 1), size: 10, now: now))
         XCTAssertEqual(open.badge, "10")
         XCTAssertTrue(open.isTappable)
+        XCTAssertTrue(open.showsCustomize)
         XCTAssertEqual(open.subtitle, L("garden.water.subtitle", 10, 5))
         // Plural (stringsdict): nie „1 Wörter" / „1 words".
         let single = L("garden.water.subtitle", 1, 1)
@@ -165,7 +166,17 @@ final class DailyPortionTests: XCTestCase {
 
         let none = WaterCardContent(portion: DailyPlan.portion(from: [], size: 10, now: now))
         XCTAssertFalse(none.isTappable)
+        XCTAssertFalse(none.showsCustomize)
         XCTAssertEqual(none.title, L("garden.water.none.title"))
+    }
+
+    /// Bei pausierter Runde setzt die Karte die Runde fort; „Anpassen" würde nichts bewirken
+    /// und wird daher ausgeblendet (#259).
+    func testWaterCardHidesCustomizeWhileRoundIsPaused() {
+        let portion = DailyPlan.portion(from: words(25, .learning, daysAgo: 1), size: 10, now: now)
+        let paused = WaterCardContent(portion: portion, hasPausedRound: true)
+        XCTAssertTrue(paused.isTappable)
+        XCTAssertFalse(paused.showsCustomize)
     }
 
     func testEstimatedMinutes() {

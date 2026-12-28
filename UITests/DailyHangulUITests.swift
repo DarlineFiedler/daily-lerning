@@ -91,6 +91,20 @@ final class DailyHangulUITests: XCTestCase {
         tapButton(app, "practiceFAB", until: "screen.practiceConfig")
     }
 
+    /// Ein Tipp auf die Gieß-Karte startet die Runde sofort, ohne Konfigurationsschritt (#259).
+    func testWaterCardStartsRoundWithOneTap() {
+        let app = launch(["-uiTestSeed"])
+        tapButton(app, "garden.waterCard", until: "screen.practiceSession")
+    }
+
+    /// „Anpassen" auf der Gieß-Karte öffnet erst die Konfiguration, startet aber keine Runde (#259).
+    func testWaterCardCustomizeOpensConfig() {
+        let app = launch(["-uiTestSeed"])
+        tapButton(app, "garden.waterCard.customize", until: "screen.review")
+        XCTAssertFalse(element(app, "screen.practiceSession").exists,
+                       "Über „Anpassen“ sollte noch keine Runde laufen.")
+    }
+
     /// Das Review-Startargument öffnet die Wiederholungs-Session.
     func testReviewDeepLinkShowsReviewScreen() {
         let app = launch(["-uiTestSeed", "-uiTestReview"])

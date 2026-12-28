@@ -270,7 +270,7 @@
 /* home.today.learn.count / home.today.review.count → Pluralformen in Localizable.stringsdict */
 "home.today.done.title" = "Heute alles erledigt 🎉";
 "home.today.done.subtitle" = "Komm morgen wieder für die nächste Runde.";
-"home.today.a11y.hint" = "Startet die heutige Runde";
+"home.today.a11y.hint" = "Startet die heutige Runde sofort";
 "home.streak.detail.hint" = "Zeigt Streak- und Joker-Details";
 "home.jokers.a11y" = "%d Streak-Freeze-Joker verfügbar";
 
@@ -590,6 +590,8 @@
 "garden.water.none.title" = "Garten gegossen";
 "garden.water.none.subtitle" = "Nichts fällig — komm morgen wieder.";
 "garden.water.done.bonus" = "Bonus: noch %d?";
+"garden.water.go" = "Los";
+"garden.water.customize" = "Anpassen";
 "garden.water.done.title" = "Fertig für heute";
 "garden.fallow" = "brachliegend";
 "garden.fallow.note" = "%1$@ wartet seit %2$d Tagen auf Wasser!";

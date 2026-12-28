@@ -2,14 +2,18 @@ import SwiftData
 import SwiftUI
 
 /// Gruppenübergreifende Wiederholung aller heute fälligen Wörter (SRS-lite).
-/// Vor dem Start lässt sich Richtung + Modi wählen (z.B. Hören abwählen, wenn man
-/// gerade nicht hören kann); die Auswahl wird gemerkt. Nutzt danach dieselbe
+/// Über die Gieß-Karte startet die Runde mit einem Tipp sofort mit der gemerkten Auswahl
+/// (`ReviewLaunch.quickStart`, #259). Über „Anpassen" lässt sich vor dem Start Richtung +
+/// Modi wählen (z.B. Hören abwählen, wenn man gerade nicht hören kann); die Auswahl wird gemerkt. Nutzt danach dieselbe
 /// `PracticeSession`-Engine wie das gruppenbasierte Üben – nur mit dem „heute
 /// fällig"-Wort-Pool aus `DailyPlan`.
 struct ReviewSessionView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query private var allVocabs: [Vocab]
+
+    /// Schnellstart (Gieß-Karte) oder erst Konfiguration (Standard, z.B. Deep-Link).
+    var launch: ReviewLaunch = .configure
 
     /// Gemerkte Auswahl (App-übergreifend). Richtung als rawValue, Modi als
     /// CSV der rawValues – leer = alle Modi (wie bisheriges Verhalten).
@@ -61,18 +65,26 @@ struct ReviewSessionView: View {
                     // laufenden Runde würde der Aktiv-Zweig oben sonst bei jedem Render
                     // unnötig die ganze Partition berechnen.
                     let due = dueVocabs
-                    if due.isEmpty {
-                        emptyState
-                    } else {
-                        configStep(dueCount: due.count)
+                    // Identifier nur hier, nicht am äußeren Container: Dort würde er den der
+                    // laufenden Session (`screen.practiceSession`) überdecken (#259).
+                    Group {
+                        if due.isEmpty {
+                            emptyState
+                        } else {
+                            configStep(dueCount: due.count)
+                        }
                     }
+                    .accessibilityIdentifier("screen.review")
                 }
             }
             .paperBackground()
-            .accessibilityIdentifier("screen.review")
         }
         .onAppear {
             loadSelection()
+            if launch.autoStarts(hasActiveSession: sessionStore.active != nil,
+                                 hasDueWords: !dueVocabs.isEmpty) {
+                start()
+            }
             #if DEBUG
             if CommandLine.arguments.contains("-uiTestAutoStart"), sessionStore.active == nil {
                 start()

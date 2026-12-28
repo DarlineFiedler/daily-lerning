@@ -132,4 +132,26 @@ final class ReviewSelectionTests: XCTestCase {
         XCTAssertEqual(ReviewSelection().meaningLanguageRaw, "")
         XCTAssertEqual(ReviewSelection(meaningLanguage: "en").meaningLanguageRaw, "en")
     }
+
+    // MARK: - ReviewLaunch (#259)
+
+    func testQuickStartAutoStartsWithDueWordsAndNoActiveSession() {
+        XCTAssertTrue(ReviewLaunch.quickStart.autoStarts(hasActiveSession: false, hasDueWords: true))
+    }
+
+    func testQuickStartResumesRunningSessionInsteadOfStartingNewOne() {
+        XCTAssertFalse(ReviewLaunch.quickStart.autoStarts(hasActiveSession: true, hasDueWords: true))
+    }
+
+    func testQuickStartWithoutDueWordsShowsEmptyState() {
+        XCTAssertFalse(ReviewLaunch.quickStart.autoStarts(hasActiveSession: false, hasDueWords: false))
+    }
+
+    func testConfigureNeverAutoStarts() {
+        for active in [false, true] {
+            for due in [false, true] {
+                XCTAssertFalse(ReviewLaunch.configure.autoStarts(hasActiveSession: active, hasDueWords: due))
+            }
+        }
+    }
 }

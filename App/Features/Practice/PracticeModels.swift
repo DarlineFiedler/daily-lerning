@@ -125,6 +125,23 @@ struct ReviewSelection: Equatable {
     }
 }
 
+/// Wie die „Heute"-Runde geöffnet wird (#259): Die Gieß-Karte startet sie mit einem Tipp
+/// sofort mit der gemerkten Auswahl (`quickStart`); „Anpassen" bzw. Deep-Links zeigen
+/// zuerst den Konfigurationsschritt (`configure`).
+enum ReviewLaunch: Hashable, Identifiable {
+    case quickStart
+    case configure
+
+    var id: Self { self }
+
+    /// Ob beim Öffnen direkt eine Session gestartet wird: nur beim Schnellstart, wenn keine
+    /// Runde mehr läuft (die wird stattdessen fortgesetzt) und es überhaupt Wörter gibt
+    /// (sonst bleibt der Leerzustand sichtbar).
+    func autoStarts(hasActiveSession: Bool, hasDueWords: Bool) -> Bool {
+        self == .quickStart && !hasActiveSession && hasDueWords
+    }
+}
+
 /// Konfiguration eines Lernvorgangs.
 struct PracticeConfig {
     /// Leere Menge = alle Status.
