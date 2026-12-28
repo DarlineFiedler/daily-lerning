@@ -98,7 +98,18 @@ final class DailyHangulUITests: XCTestCase {
         // Unter Last kommt die Eingabe verzögert an – auf den Endwert warten statt sofort zu prüfen.
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
         XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: timeout), .completed,
-                       "Feld sollte genau '\(text)' enthalten, ist aber '\(field.value as? String ?? "")'.")
+                       "Feld sollte genau '\(text)' enthalten, ist aber '\(field.value as? String ?? "")'.",
+                       file: file, line: line)
+    }
+
+    /// Tippt „Speichern" im Editor genau einmal (nicht idempotent) – erst wenn der Button
+    /// aktiv ist: Der Feldwert kann sich vor dem Neu-Rendern der Toolbar (`canSave`) ändern.
+    private func tapSaveOnce(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let save = app.buttons["vocabEdit.save"]
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: save)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: timeout), .completed,
+                       "Speichern sollte aktiv sein.", file: file, line: line)
+        save.tap()
     }
 
     /// Scrollt die Liste, bis das Element existiert und bedienbar ist. Neue Wörter stehen am
@@ -188,7 +199,7 @@ final class DailyHangulUITests: XCTestCase {
         tapButton(app, "groupDetail.addVocab", until: "screen.vocabEdit")
         replaceText(in: app.textFields["vocabEdit.word"], with: word)
         replaceText(in: app.textFields["vocabEdit.meaning"], with: "Testbedeutung")
-        app.buttons["vocabEdit.save"].tap()
+        tapSaveOnce(app)
         assertDisappears(editor, "Der Editor sollte nach dem Speichern schließen.")
         let row = element(app, rowID)
         scrollUntilHittable(row, in: list)
@@ -199,7 +210,7 @@ final class DailyHangulUITests: XCTestCase {
         row.staticTexts[word].tap()
         XCTAssertTrue(editor.waitForExistence(timeout: timeout), "Tap auf die Zeile sollte den Editor öffnen.")
         replaceText(in: app.textFields["vocabEdit.meaning"], with: "Geändert")
-        app.buttons["vocabEdit.save"].tap()
+        tapSaveOnce(app)
         // Erst warten, bis das Sheet ganz zu ist – ein Long-Press während der Schließ-Animation
         // öffnet das Kontextmenü sonst nicht.
         assertDisappears(editor, "Der Editor sollte nach dem Speichern schließen.")
@@ -211,9 +222,10 @@ final class DailyHangulUITests: XCTestCase {
 
         // Löschen (Kontextmenü → Bestätigung)
         let deleteItem = app.buttons["vocabMenu.delete"]
-        for attempt in 1 ... 3 where !deleteItem.exists {
+        // Kein weiterer Long-Press, solange schon ein Menü offen ist (es animiert evtl. noch).
+        for attempt in 1 ... 3 where !deleteItem.exists && !app.collectionViews.firstMatch.exists {
             XCTContext.runActivity(named: "Long-Press \(attempt) auf die Zeile") { _ in
-                row.staticTexts[word].press(forDuration: 1.2)
+                row.staticTexts[word].firstMatch.press(forDuration: 1.2)
             }
             _ = deleteItem.waitForExistence(timeout: 5)
         }
