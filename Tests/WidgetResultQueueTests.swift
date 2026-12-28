@@ -3,8 +3,9 @@ import XCTest
 
 /// Prüft die App-Group-Warteschlange, über die das interaktive Widget Ergebnisse an die App
 /// übergibt (`WidgetResultQueue`): append/load/clear-Roundtrip, Kappung und toleranter
-/// Leerzustand. In Tests zeigt `AppGroup.containerURL` mangels echter App-Group auf das
-/// temporäre Verzeichnis – deshalb vor jedem Test leeren.
+/// Leerzustand. Im Unit-Test-Prozess zeigt `AppGroup.containerURL` immer auf ein isoliertes
+/// Temp-Verzeichnis (auch bei signiertem Build, Issue #239) – vor jedem Test leeren, damit die
+/// Tests untereinander unabhängig bleiben.
 final class WidgetResultQueueTests: XCTestCase {
 
     override func setUp() {

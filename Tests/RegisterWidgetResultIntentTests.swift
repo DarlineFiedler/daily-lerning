@@ -6,8 +6,9 @@ import XCTest
 /// (`RegisterWidgetResultIntent`): `perform()` legt das Ergebnis in die
 /// `WidgetResultQueue`, und der `WidgetResultReconciler` übernimmt es danach ins
 /// Vokabel-Modell. Abgedeckt sind auch die Randfälle ungültige/unbekannte ID und doppelter
-/// Tap. In Tests zeigt `AppGroup.containerURL` mangels echter App-Group auf das temporäre
-/// Verzeichnis – deshalb Queue und geteilte Defaults vor/nach jedem Test leeren.
+/// Tap. Im Unit-Test-Prozess zeigen `AppGroup.containerURL` und `AppGroup.defaults` immer auf
+/// isolierte Testorte (auch bei signiertem Build, Issue #239) – Queue und Defaults trotzdem
+/// vor/nach jedem Test leeren, damit die Tests untereinander unabhängig bleiben.
 @MainActor
 final class RegisterWidgetResultIntentTests: XCTestCase {
 

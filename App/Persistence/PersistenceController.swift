@@ -37,7 +37,9 @@ enum PersistenceController {
     /// Wird gesetzt, wenn der Disk-Store NICHT geöffnet werden konnte und als
     /// Notlösung ein flüchtiger In-Memory-Store läuft. RootView zeigt dann einen
     /// Hinweis und überspringt das Seeding, statt still einen leeren Store zu zeigen.
-    private(set) static var storeOpenFailed = false
+    /// Gesetzt wird es nur von [[makeContainer]]. Bewusst ohne `private(set)`, damit Tests beide
+    /// Zustände explizit prüfen können (und den Originalwert danach wiederherstellen).
+    static var storeOpenFailed = false
 
     /// Datenschutz-Stufe des lokalen Stores (Issue #104): verschlüsselt im Ruhezustand, aber ab
     /// dem ersten Entsperren nach einem Neustart lesbar (`.completeUntilFirstUserAuthentication`).

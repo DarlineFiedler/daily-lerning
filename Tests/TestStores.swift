@@ -15,10 +15,13 @@ enum TestStores {
         StreakKeys.activeDays, WeeklyReviewKeys.log
     ]
 
-    /// Entfernt die Streak- und Wochen-Schlüssel plus optionale weitere Schlüssel.
+    /// Entfernt die Streak- und Wochen-Schlüssel plus optionale weitere Schlüssel – jeweils
+    /// samt der `<key>.corrupt`-Sicherung aus `decodeJSONOrPreserve`, damit auch die keinen
+    /// Zustand in den nächsten Test trägt (Issue #239).
     static func resetStreakAndWeekly(plus extraKeys: [String] = []) {
         for key in streakAndWeeklyKeys + extraKeys {
             AppGroup.defaults.removeObject(forKey: key)
+            AppGroup.defaults.removeObject(forKey: key + ".corrupt")
         }
     }
 }
