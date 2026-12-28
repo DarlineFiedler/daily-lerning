@@ -28,7 +28,7 @@ final class PrivacyManifestTests: XCTestCase {
         // CA92.1: eigene `UserDefaults.standard`-Werte; 1C8F.1: geteilte App-Group-Suite.
         XCTAssertEqual(reasons["NSPrivacyAccessedAPICategoryUserDefaults"], ["CA92.1", "1C8F.1"])
         // 3B52.1: Dateigröße von Dateien, die die Nutzerin per Dokument-Picker wählt – an ZWEI Stellen:
-        // CSV-Import (`VocabImportView`, `.fileSizeKey` + `attributesOfItem`) und Backup-Restore
+        // CSV-Import (`VocabImportFile.load`, `.fileSizeKey` + `attributesOfItem`) und Backup-Restore
         // (`SettingsView.restoreBackup`, `.fileSizeKey`). Der Grund bleibt nötig, solange eine davon existiert.
         XCTAssertEqual(reasons["NSPrivacyAccessedAPICategoryFileTimestamp"], ["3B52.1"])
     }
