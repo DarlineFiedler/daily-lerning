@@ -28,7 +28,9 @@ final class WidgetResultReconcilerTests: XCTestCase {
     }
 
     /// Setzt die vom Reconciler beschriebenen, prozess-geteilten Stores zurück
-    /// (Streak + Wochen-Log in `AppGroup.defaults`), damit Tests isoliert laufen.
+    /// (Streak + Wochen-Log in `AppGroup.defaults`), damit Tests untereinander isoliert laufen.
+    /// Echte App-Group-Daten berührt das nie: Im Unit-Test-Prozess sind `AppGroup.defaults` und
+    /// `AppGroup.containerURL` eigene Testorte (Issue #239).
     private func resetStores() {
         TestStores.resetStreakAndWeekly()
     }
