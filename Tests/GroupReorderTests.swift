@@ -76,4 +76,28 @@ final class GroupReorderTests: XCTestCase {
         let pairs: [(id: UUID, sortOrder: Int)] = [(c, 5), (a, 0), (b, 2)]
         XCTAssertEqual(GroupListView.renumberedOrder(pairs, bringingToEnd: nil), [a, b, c])
     }
+
+    /// #218: Doppelte Gruppen-IDs (keine Unique-Constraint) dürfen beim Aufbau der
+    /// Lookup-Tabelle nicht crashen – die erste gewinnt.
+    func testIndexByIDToleratesDuplicateIDs() {
+        let dup = UUID(), other = UUID()
+        let index = GroupListView.indexByID([(dup, "erste"), (other, "andere"), (dup, "zweite")])
+
+        XCTAssertEqual(index.count, 2)
+        XCTAssertEqual(index[dup], "erste")
+        XCTAssertEqual(index[other], "andere")
+    }
+
+    /// #218: Reaktivieren/Neu-Nummerieren mit doppelter ID läuft durch und vergibt
+    /// jeder vorhandenen ID einen gültigen Index.
+    func testRenumberWithDuplicateIDDoesNotCrash() {
+        let a = UUID(), dup = UUID()
+        let pairs: [(id: UUID, sortOrder: Int)] = [(a, 0), (dup, 1), (dup, 2)]
+        let order = GroupListView.renumberedOrder(pairs, bringingToEnd: dup)
+        let index = GroupListView.indexByID(pairs.map { ($0.id, $0.sortOrder) })
+
+        XCTAssertEqual(order.count, 3)
+        XCTAssertEqual(Set(order), [a, dup])
+        XCTAssertEqual(index[dup], 1)
+    }
 }

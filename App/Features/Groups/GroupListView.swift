@@ -181,10 +181,17 @@ struct GroupListView: View {
     private func renumberActiveOrder(bringingToEnd last: VocabGroup? = nil) {
         let active = groups.filter { !$0.isArchived }
         let order = Self.renumberedOrder(active.map { ($0.id, $0.sortOrder) }, bringingToEnd: last?.id)
-        let byID = Dictionary(uniqueKeysWithValues: active.map { ($0.id, $0) })
+        let byID = Self.indexByID(active.map { ($0.id, $0) })
         for (index, id) in order.enumerated() where byID[id]?.sortOrder != index {
             byID[id]?.sortOrder = index
         }
+    }
+
+    /// Lookup id → Wert. `VocabGroup.id` hat keine Unique-Constraint; nach z. B. einem
+    /// teilweise gescheiterten Merge-Restore kann eine ID doppelt vorkommen. Anders als
+    /// `Dictionary(uniqueKeysWithValues:)` crasht das hier nicht – die erste gewinnt (#218).
+    static func indexByID<T>(_ pairs: [(UUID, T)]) -> [UUID: T] {
+        Dictionary(pairs, uniquingKeysWith: { first, _ in first })
     }
 
     /// Reine Reihenfolge-Logik hinter `renumberActiveOrder`: sortiert die
@@ -219,7 +226,7 @@ struct GroupListView: View {
     /// durchnummeriert – so bleibt `sortOrder` konsistent statt nur zwei zu tauschen.
     private func applyReorder(moving draggedID: UUID, toPositionOf targetID: UUID) {
         let newOrder = Self.reordered(activeGroups.map(\.id), moving: draggedID, toPositionOf: targetID)
-        let byID = Dictionary(uniqueKeysWithValues: activeGroups.map { ($0.id, $0) })
+        let byID = Self.indexByID(activeGroups.map { ($0.id, $0) })
         for (index, id) in newOrder.enumerated() where byID[id]?.sortOrder != index {
             byID[id]?.sortOrder = index
         }
